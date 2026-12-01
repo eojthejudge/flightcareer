@@ -1,0 +1,5 @@
+.venv/
+api/.pytest_cache/
+api/**/__pycache__/
+client/bin/
+client/obj/
