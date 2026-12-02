@@ -1,0 +1,46 @@
+import os
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import create_engine, text
+
+
+def test_upgrade_preserves_existing_data():
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Set TEST_DATABASE_URL to a dedicated PostgreSQL test database")
+    admin = create_engine(url)
+    schema = "migration_test_" + uuid.uuid4().hex
+    with admin.begin() as connection:
+        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+
+    engine = create_engine(url, connect_args={"options": f"-csearch_path={schema}"})
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    try:
+        with patch("app.database.create_database_engine", return_value=engine):
+            command.upgrade(config, "20261202_0001")
+            with engine.begin() as connection:
+                connection.execute(text("CREATE TABLE existing_data (value text)"))
+                connection.execute(
+                    text("INSERT INTO existing_data VALUES ('preserved')")
+                )
+            command.upgrade(config, "head")
+        with engine.connect() as connection:
+            assert (
+                connection.scalar(text("SELECT value FROM existing_data"))
+                == "preserved"
+            )
+            assert (
+                connection.scalar(text("SELECT version_num FROM alembic_version"))
+                == ScriptDirectory.from_config(config).get_current_head()
+            )
+    finally:
+        engine.dispose()
+        with admin.begin() as connection:
+            connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+        admin.dispose()

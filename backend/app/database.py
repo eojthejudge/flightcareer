@@ -1,6 +1,8 @@
 import os
 
+from fastapi import Request
 from sqlalchemy import URL, create_engine
+from sqlalchemy.orm import Session
 
 
 def database_url() -> URL:
@@ -16,3 +18,8 @@ def database_url() -> URL:
 
 def create_database_engine():
     return create_engine(database_url(), pool_pre_ping=True)
+
+
+def get_session(request: Request):
+    with Session(request.app.state.engine) as session:
+        yield session

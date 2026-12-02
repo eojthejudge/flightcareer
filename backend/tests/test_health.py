@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
@@ -7,7 +8,15 @@ from app.database import database_url
 from app.main import app
 
 
-def test_health_checks_database_and_exposes_openapi():
+def test_app_rejects_missing_or_short_signing_key(monkeypatch):
+    monkeypatch.setenv("AUTH_SECRET_KEY", "short")
+    with pytest.raises(RuntimeError, match="AUTH_SECRET_KEY"):
+        with TestClient(app):
+            pass
+
+
+def test_health_checks_database_and_exposes_openapi(monkeypatch):
+    monkeypatch.setenv("AUTH_SECRET_KEY", "a" * 32)
     engine = MagicMock()
     with patch("app.main.create_database_engine", return_value=engine):
         with TestClient(app) as client:
@@ -21,7 +30,8 @@ def test_health_checks_database_and_exposes_openapi():
     engine.dispose.assert_called_once()
 
 
-def test_health_returns_unavailable_when_database_fails():
+def test_health_returns_unavailable_when_database_fails(monkeypatch):
+    monkeypatch.setenv("AUTH_SECRET_KEY", "a" * 32)
     engine = MagicMock()
     engine.connect.side_effect = OperationalError("SELECT 1", {}, Exception("offline"))
     with patch("app.main.create_database_engine", return_value=engine):

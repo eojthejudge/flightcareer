@@ -4,23 +4,26 @@ FlightCareer is a planned self-hosted career platform for Microsoft Flight Simul
 
 ## Status
 
-The project is at the application-skeleton stage. The API, database, migrations, and web status page can be run with Docker Compose; career features are still planned. The MSFS 2024 SimConnect proof of concept has connected to a running simulator, streamed telemetry to a separate local API, and reconnected after restarting the client. Automatic reconnect after a simulator restart is implemented but not yet verified.
+The API supports account registration and login, one pilot per user, and companies with owner-managed membership. Aircraft, missions, and the career loop are still planned. The MSFS 2024 SimConnect proof of concept has connected to a running simulator, streamed telemetry to a separate local API, and reconnected after restarting the client. Automatic reconnect after a simulator restart is implemented but not yet verified.
 
 The current prototype reads aircraft identity, position, altitude, groundspeed, fuel, engine state, and on-ground state once per second. Its FastAPI receiver keeps sessions in memory and has no authentication; it listens on loopback for local development only. **Do not expose it to a network or treat it as a production service.**
 
 ## Quick start
 
-Install Docker with the Compose plugin, copy `.env.example` to `.env`, and set a local database password. From the repository root:
+Install Docker with the Compose plugin, copy `.env.example` to `.env`, and set a local database password and a unique random signing key. From the repository root:
 
 ```powershell
 Copy-Item .env.example .env
-# Edit POSTGRES_PASSWORD in .env before starting.
+# Generate a key with: python -c "import secrets; print(secrets.token_urlsafe(32))"
+# Edit POSTGRES_PASSWORD and AUTH_SECRET_KEY in .env before starting.
 docker compose up --build --wait
 ```
 
-Open `http://127.0.0.1:3000` for the web status page and `http://127.0.0.1:8000/docs` for the API documentation. The migration service runs Alembic before the API starts; the initial revision establishes migration history but creates no career tables yet. PostgreSQL data persists in the `postgres_data` volume. Use `docker compose down` to stop the stack without deleting data. Database initialization settings in `.env` apply only when the volume is first created.
+Open `http://127.0.0.1:3000` for the web status page and `http://127.0.0.1:8000/docs` for the API documentation. The migration service runs Alembic before the API starts. PostgreSQL data persists in the `postgres_data` volume. Use `docker compose down` to stop the stack without deleting data. Database initialization settings in `.env` apply only when the volume is first created.
 
-The web and API ports bind to loopback. This is a development setup, not an internet-facing deployment; it has no authentication or HTTPS.
+The web and API ports bind to loopback. This is a development setup, not an internet-facing deployment: it has no HTTPS or login rate limiting. Registration is open to anyone who can reach the API. Changing `AUTH_SECRET_KEY` invalidates existing access tokens.
+
+Use `/auth/register` and `/auth/login` to obtain a 30-minute bearer token for `/pilots` and `/companies`. Company creators are owners and may add existing users; ordinary members can view membership but cannot manage it. The web status page does not yet expose these features.
 
 For simulator telemetry setup and its separate local receiver, see [`telemetry-poc/README.md`](telemetry-poc/README.md). The prototype is not yet integrated with the new API.
 
@@ -37,6 +40,8 @@ ruff check .
 ruff format --check .
 python -m pytest
 ```
+
+Identity integration tests require a **dedicated, migrated PostgreSQL test database**: set `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`, run `alembic upgrade head`, then set `TEST_DATABASE_URL` (a SQLAlchemy `postgresql+psycopg` URL) before running pytest. Without it, those tests are skipped. Never point tests at a production database.
 
 Web (Node.js 22):
 

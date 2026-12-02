@@ -1,0 +1,169 @@
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.auth import create_access_token, current_user, password_hash
+from app.database import get_session
+from app.models import Company, CompanyMembership, Pilot, User
+from app.schemas import (
+    AddMemberRequest,
+    CompanyResponse,
+    LoginRequest,
+    MemberResponse,
+    NameRequest,
+    PilotResponse,
+    RegisterRequest,
+    TokenResponse,
+    UserResponse,
+)
+
+router = APIRouter()
+Db = Annotated[Session, Depends(get_session)]
+AuthenticatedUser = Annotated[User, Depends(current_user)]
+dummy_hash = password_hash.hash("not-a-real-user-password")
+
+
+def is_unique_violation(exc: IntegrityError, constraint: str) -> bool:
+    return (
+        getattr(exc.orig, "sqlstate", None) == "23505"
+        and getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        == constraint
+    )
+
+
+@router.post("/auth/register", response_model=UserResponse, status_code=201)
+def register(body: RegisterRequest, session: Db):
+    user = User(username=body.username, password_hash=password_hash.hash(body.password))
+    session.add(user)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if not is_unique_violation(exc, "users_username_key"):
+            raise
+        raise HTTPException(status_code=409, detail="Username already exists") from exc
+    return user
+
+
+@router.post("/auth/login", response_model=TokenResponse)
+def login(body: LoginRequest, request: Request, session: Db):
+    user = session.scalar(select(User).where(User.username == body.username))
+    valid = password_hash.verify(
+        body.password, user.password_hash if user is not None else dummy_hash
+    )
+    if user is None or not valid:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return TokenResponse(
+        access_token=create_access_token(user.id, request.app.state.auth_secret_key)
+    )
+
+
+@router.get("/auth/me", response_model=UserResponse)
+def me(user: AuthenticatedUser):
+    return user
+
+
+@router.post("/pilots", response_model=PilotResponse, status_code=201)
+def create_pilot(body: NameRequest, session: Db, user: AuthenticatedUser):
+    pilot = Pilot(user_id=user.id, name=body.name)
+    session.add(pilot)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if not is_unique_violation(exc, "pilots_user_id_key"):
+            raise
+        raise HTTPException(status_code=409, detail="Pilot already exists") from exc
+    return pilot
+
+
+@router.get("/pilots", response_model=list[PilotResponse])
+def list_pilots(session: Db, user: AuthenticatedUser):
+    return session.scalars(select(Pilot).where(Pilot.user_id == user.id)).all()
+
+
+@router.post("/companies", response_model=CompanyResponse, status_code=201)
+def create_company(body: NameRequest, session: Db, user: AuthenticatedUser):
+    company = Company(name=body.name)
+    company.memberships.append(CompanyMembership(user_id=user.id, role="owner"))
+    session.add(company)
+    session.commit()
+    return CompanyResponse(id=company.id, name=company.name, role="owner")
+
+
+@router.get("/companies", response_model=list[CompanyResponse])
+def list_companies(session: Db, user: AuthenticatedUser):
+    rows = session.execute(
+        select(Company, CompanyMembership.role)
+        .join(CompanyMembership, CompanyMembership.company_id == Company.id)
+        .where(CompanyMembership.user_id == user.id)
+        .order_by(Company.name, Company.id)
+    )
+    return [
+        CompanyResponse(id=company.id, name=company.name, role=role)
+        for company, role in rows
+    ]
+
+
+def require_membership(
+    session: Session, company_id: uuid.UUID, user_id: uuid.UUID
+) -> CompanyMembership:
+    membership = session.scalar(
+        select(CompanyMembership).where(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.user_id == user_id,
+        )
+    )
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Company not found")
+    return membership
+
+
+@router.get("/companies/{company_id}/members", response_model=list[MemberResponse])
+def list_members(company_id: uuid.UUID, session: Db, user: AuthenticatedUser):
+    require_membership(session, company_id, user.id)
+    rows = session.execute(
+        select(User, CompanyMembership.role)
+        .join(CompanyMembership, CompanyMembership.user_id == User.id)
+        .where(CompanyMembership.company_id == company_id)
+        .order_by(User.username)
+    )
+    return [
+        MemberResponse(id=member.id, username=member.username, role=role)
+        for member, role in rows
+    ]
+
+
+@router.post(
+    "/companies/{company_id}/members",
+    response_model=MemberResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_member(
+    company_id: uuid.UUID, body: AddMemberRequest, session: Db, user: AuthenticatedUser
+):
+    membership = require_membership(session, company_id, user.id)
+    if membership.role != "owner":
+        raise HTTPException(status_code=403, detail="Company owner required")
+    member = session.scalar(select(User).where(User.username == body.username))
+    if member is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    session.add(
+        CompanyMembership(company_id=company_id, user_id=member.id, role="member")
+    )
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if not is_unique_violation(exc, "uq_company_membership"):
+            raise
+        raise HTTPException(status_code=409, detail="User is already a member") from exc
+    return MemberResponse(id=member.id, username=member.username, role="member")
