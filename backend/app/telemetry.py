@@ -17,6 +17,7 @@ from app.schemas import TelemetryBatch, TelemetrySample
 
 MAX_GAP_SECONDS = 120
 MAX_POSITION_SPEED_KNOTS = 1500
+MAX_GROUND_SPEED_KNOTS = 250
 EARTH_RADIUS_NM = 3440.065
 
 
@@ -122,12 +123,19 @@ def ingest(
             gap_count=0,
             jump_count=0,
             airborne_seen=False,
+            implausible_speed_seen=False,
         )
         session.add(summary)
 
     for sample in batch.samples:
         if not sample.on_ground:
             summary.airborne_seen = True
+        if sample.groundspeed_knots > MAX_POSITION_SPEED_KNOTS or (
+            sample.on_ground and sample.groundspeed_knots > MAX_GROUND_SPEED_KNOTS
+        ):
+            summary.implausible_speed_seen = True
+            if summary.first_implausible_speed is None:
+                summary.first_implausible_speed = sample.model_dump(mode="json")
         if previous is not None:
             event = transition(previous, sample)
             if event["elapsed_seconds"] > MAX_GAP_SECONDS:

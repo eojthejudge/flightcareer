@@ -2,7 +2,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,8 @@ from app.models import (
     Company,
     CompanyMembership,
     FlightSession,
+    FlightRecord,
+    LedgerEntry,
     Mission,
     MissionAssignment,
     Pilot,
@@ -26,10 +28,13 @@ from app.schemas import (
     AircraftCreate,
     AircraftResponse,
     AirportResponse,
+    BalanceResponse,
     CompanyResponse,
     FlightSessionResponse,
+    FlightRecordResponse,
     FlightSubmissionResponse,
     LoginRequest,
+    LedgerEntryResponse,
     MemberResponse,
     MissionAcceptRequest,
     MissionAssignmentResponse,
@@ -381,3 +386,69 @@ def submit_flight(flight_id: uuid.UUID, session: Db, user: AuthenticatedUser):
         raise HTTPException(
             status_code=409, detail="Aircraft is not at the arrival airport"
         ) from exc
+    except submissions.InvalidAircraftState as exc:
+        raise HTTPException(
+            status_code=409, detail="Aircraft state is no longer valid"
+        ) from exc
+
+
+@router.get("/flight-records", response_model=list[FlightRecordResponse])
+def list_flight_records(session: Db, user: AuthenticatedUser):
+    return session.scalars(
+        select(FlightRecord)
+        .join(FlightSession, FlightRecord.flight_session_id == FlightSession.id)
+        .join(MissionAssignment, FlightSession.assignment_id == MissionAssignment.id)
+        .join(Pilot, MissionAssignment.pilot_id == Pilot.id)
+        .where(Pilot.user_id == user.id)
+        .order_by(FlightRecord.accepted_at, FlightRecord.flight_session_id)
+    ).all()
+
+
+@router.get("/ledger", response_model=list[LedgerEntryResponse])
+def list_pilot_ledger(session: Db, user: AuthenticatedUser):
+    return session.scalars(
+        select(LedgerEntry)
+        .join(Pilot, LedgerEntry.pilot_id == Pilot.id)
+        .where(Pilot.user_id == user.id)
+        .order_by(LedgerEntry.created_at, LedgerEntry.id)
+    ).all()
+
+
+@router.get("/balances", response_model=list[BalanceResponse])
+def pilot_balances(session: Db, user: AuthenticatedUser):
+    rows = session.execute(
+        select(LedgerEntry.currency, func.sum(LedgerEntry.amount_minor_units))
+        .join(Pilot, LedgerEntry.pilot_id == Pilot.id)
+        .where(Pilot.user_id == user.id)
+        .group_by(LedgerEntry.currency)
+        .order_by(LedgerEntry.currency)
+    )
+    return [
+        BalanceResponse(currency=currency, amount_minor_units=int(total))
+        for currency, total in rows
+    ]
+
+
+@router.get("/companies/{company_id}/ledger", response_model=list[LedgerEntryResponse])
+def list_company_ledger(company_id: uuid.UUID, session: Db, user: AuthenticatedUser):
+    require_membership(session, company_id, user.id)
+    return session.scalars(
+        select(LedgerEntry)
+        .where(LedgerEntry.company_id == company_id)
+        .order_by(LedgerEntry.created_at, LedgerEntry.id)
+    ).all()
+
+
+@router.get("/companies/{company_id}/balances", response_model=list[BalanceResponse])
+def company_balances(company_id: uuid.UUID, session: Db, user: AuthenticatedUser):
+    require_membership(session, company_id, user.id)
+    rows = session.execute(
+        select(LedgerEntry.currency, func.sum(LedgerEntry.amount_minor_units))
+        .where(LedgerEntry.company_id == company_id)
+        .group_by(LedgerEntry.currency)
+        .order_by(LedgerEntry.currency)
+    )
+    return [
+        BalanceResponse(currency=currency, amount_minor_units=int(total))
+        for currency, total in rows
+    ]

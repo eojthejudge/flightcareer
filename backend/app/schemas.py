@@ -258,6 +258,8 @@ class TelemetrySummaryResponse(BaseModel):
     first_gap: TelemetryAnomaly | None
     first_jump: TelemetryAnomaly | None
     airborne_seen: bool | None
+    implausible_speed_seen: bool | None
+    first_implausible_speed: TelemetrySample | None
 
 
 class FlightSubmissionResponse(BaseModel):
@@ -268,3 +270,28 @@ class FlightSubmissionResponse(BaseModel):
     departure_distance_nm: float
     arrival_distance_nm: float
     review_reasons: list[str]
+
+
+class FlightRecordResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    flight_session_id: uuid.UUID
+    accepted_at: datetime
+
+
+class LedgerEntryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    flight_session_id: uuid.UUID
+    recipient_kind: Literal["pilot", "company"]
+    pilot_id: uuid.UUID | None
+    company_id: uuid.UUID | None
+    amount_minor_units: int
+    currency: str
+    created_at: datetime
+
+
+class BalanceResponse(BaseModel):
+    currency: str
+    amount_minor_units: int

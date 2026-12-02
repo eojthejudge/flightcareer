@@ -196,6 +196,10 @@ class TelemetrySummary(Base):
     first_gap: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     first_jump: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     airborne_seen: Mapped[bool | None] = mapped_column(Boolean)
+    implausible_speed_seen: Mapped[bool | None] = mapped_column(Boolean)
+    first_implausible_speed: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True)
+    )
 
 
 class FlightSubmission(Base):
@@ -210,3 +214,46 @@ class FlightSubmission(Base):
     departure_distance_nm: Mapped[float] = mapped_column(Float, nullable=False)
     arrival_distance_nm: Mapped[float] = mapped_column(Float, nullable=False)
     review_reasons: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+
+
+class FlightRecord(Base):
+    __tablename__ = "flight_records"
+
+    flight_session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("flight_submissions.flight_session_id"), primary_key=True
+    )
+    accepted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class LedgerEntry(Base):
+    __tablename__ = "ledger_entries"
+    __table_args__ = (
+        CheckConstraint(
+            "(recipient_kind = 'pilot' AND pilot_id IS NOT NULL AND company_id IS NULL) OR "
+            "(recipient_kind = 'company' AND company_id IS NOT NULL AND pilot_id IS NULL)",
+            name="ck_ledger_recipient",
+        ),
+        CheckConstraint("amount_minor_units > 0", name="ck_ledger_amount"),
+        UniqueConstraint(
+            "flight_session_id", "recipient_kind", name="uq_ledger_flight_recipient"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    flight_session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("flight_records.flight_session_id"), nullable=False
+    )
+    recipient_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    pilot_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("pilots.id"), index=True
+    )
+    company_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("companies.id"), index=True
+    )
+    amount_minor_units: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

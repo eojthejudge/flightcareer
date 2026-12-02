@@ -1,19 +1,23 @@
+import json
 import os
+import sys
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from sqlalchemy import create_engine, delete, select
+from sqlalchemy import create_engine, delete, event, select
 from sqlalchemy.orm import Session
 
-from app import assignments, flights, submissions, telemetry
+from app import assignments, flights, reviews, submissions, telemetry
 from app.database import get_session
 from app.models import (
     Aircraft,
     Airport,
     FlightSession,
+    FlightRecord,
     FlightSubmission,
+    LedgerEntry,
     Mission,
     MissionAssignment,
     Pilot,
@@ -414,7 +418,16 @@ def test_telemetry_order_ownership_and_review_flags(client):
 
 
 @pytest.mark.parametrize(
-    "scenario", ["normal", "suspicious", "legacy", "airborne_start"]
+    "scenario",
+    [
+        "normal",
+        "suspicious",
+        "legacy",
+        "airborne_start",
+        "implausible_speed",
+        "ground_overspeed",
+        "unknown_speed",
+    ],
 )
 def test_submission_validates_arrival_and_preserves_review_evidence(client, scenario):
     _, alice = account(client, "alice")
@@ -448,6 +461,8 @@ def test_submission_validates_arrival_and_preserves_review_evidence(client, scen
     start = sample("2026-12-02T10:00:00Z", 46.1 if scenario == "suspicious" else 46, 7)
     if scenario == "airborne_start":
         start["on_ground"] = False
+    if scenario == "ground_overspeed":
+        start["groundspeed_knots"] = 251
     assert (
         client.post(
             telemetry_url, headers=alice, json={"version": 1, "samples": [start]}
@@ -475,6 +490,8 @@ def test_submission_validates_arrival_and_preserves_review_evidence(client, scen
     if scenario != "suspicious":
         assert client.post(url, headers=alice).status_code == 409
         overhead = sample("2026-12-02T10:02:00Z", 46, 8) | {"on_ground": False}
+        if scenario == "implausible_speed":
+            overhead["groundspeed_knots"] = 2000
         assert (
             client.post(
                 telemetry_url,
@@ -492,11 +509,34 @@ def test_submission_validates_arrival_and_preserves_review_evidence(client, scen
         ).status_code
         == 200
     )
-    if scenario == "legacy":
+    if scenario in ("legacy", "unknown_speed"):
         generator = client.app.dependency_overrides[get_session]()
         try:
             session = next(generator)
-            session.get(TelemetrySummary, uuid.UUID(flight["id"])).airborne_seen = None
+            summary = session.get(TelemetrySummary, uuid.UUID(flight["id"]))
+            if scenario == "legacy":
+                summary.airborne_seen = None
+            else:
+                summary.implausible_speed_seen = None
+            session.commit()
+        finally:
+            generator.close()
+    if scenario == "normal":
+        generator = client.app.dependency_overrides[get_session]()
+        try:
+            session = next(generator)
+            session.get(Aircraft, uuid.UUID(aircraft["id"])).status = "maintenance"
+            session.commit()
+        finally:
+            generator.close()
+        assert client.post(url, headers=alice).status_code == 409
+        assert client.get(flight_url, headers=alice).json()["status"] == "in_progress"
+        assert client.get("/ledger", headers=alice).json() == []
+        assert client.get("/flight-records", headers=alice).json() == []
+        generator = client.app.dependency_overrides[get_session]()
+        try:
+            session = next(generator)
+            session.get(Aircraft, uuid.UUID(aircraft["id"])).status = "in_flight"
             session.commit()
         finally:
             generator.close()
@@ -517,11 +557,31 @@ def test_submission_validates_arrival_and_preserves_review_evidence(client, scen
             ],
             "legacy": ["airborne_history_incomplete"],
             "airborne_start": ["departure_not_on_ground"],
+            "implausible_speed": ["implausible_speed"],
+            "ground_overspeed": ["implausible_speed"],
+            "unknown_speed": ["speed_history_incomplete"],
         }[scenario]
     )
     assert client.post(url, headers=alice).json() == submission
-    assert client.get(flight_url, headers=alice).json()["status"] == "submitted"
-    assert client.get("/aircraft", headers=alice).json()[0]["status"] == "in_flight"
+    expected_status = "accepted" if scenario == "normal" else "submitted"
+    assert client.get(flight_url, headers=alice).json()["status"] == expected_status
+    plane = client.get("/aircraft", headers=alice).json()[0]
+    assert plane["status"] == ("available" if scenario == "normal" else "in_flight")
+    assert plane["airport_identifier"] == ("LSZA" if scenario == "normal" else "LSZB")
+    ledger = client.get("/ledger", headers=alice).json()
+    assert len(ledger) == (1 if scenario == "normal" else 0)
+    if scenario == "normal":
+        assert ledger[0]["amount_minor_units"] == 100
+        assert ledger[0]["currency"] == "CHF"
+        assert client.get("/balances", headers=alice).json() == [
+            {"currency": "CHF", "amount_minor_units": 100}
+        ]
+        assert (
+            client.get("/flight-records", headers=alice).json()[0]["flight_session_id"]
+            == flight["id"]
+        )
+    assert client.get("/ledger", headers=bob).json() == []
+    assert client.get("/flight-records", headers=bob).json() == []
     assert (
         client.post(
             telemetry_url,
@@ -532,7 +592,8 @@ def test_submission_validates_arrival_and_preserves_review_evidence(client, scen
     )
 
 
-def test_concurrent_flight_session_creation_is_idempotent():
+@pytest.mark.parametrize("flagged", [True, False])
+def test_concurrent_flight_session_creation_is_idempotent(flagged, monkeypatch, capsys):
     url = os.environ.get("TEST_DATABASE_URL")
     if not url:
         pytest.skip("Set TEST_DATABASE_URL to a migrated PostgreSQL test database")
@@ -550,7 +611,10 @@ def test_concurrent_flight_session_creation_is_idempotent():
                         identifier=departure, name="Departure", latitude=1, longitude=2
                     ),
                     Airport(
-                        identifier=arrival, name="Arrival", latitude=3, longitude=4
+                        identifier=arrival,
+                        name="Arrival",
+                        latitude=3 if flagged else 1,
+                        longitude=4 if flagged else 2.1,
                     ),
                     User(
                         id=user_id, username=f"u{suffix.lower()}", password_hash="hash"
@@ -610,7 +674,14 @@ def test_concurrent_flight_session_creation_is_idempotent():
         flight_id = results[0][0]
         barrier = threading.Barrier(2)
         batch = TelemetryBatch.model_validate(
-            {"version": 1, "samples": [sample("2026-12-02T10:00:00Z")]}
+            {
+                "version": 1,
+                "samples": [
+                    sample("2026-12-02T10:00:00Z")
+                    if flagged
+                    else sample("2026-12-02T10:00:00Z", 1, 2)
+                ],
+            }
         )
 
         def upload():
@@ -632,7 +703,18 @@ def test_concurrent_flight_session_creation_is_idempotent():
                 user_id,
                 flight_id,
                 TelemetryBatch.model_validate(
-                    {"version": 1, "samples": [sample("2026-12-02T10:00:01Z", 3, 4)]}
+                    {
+                        "version": 1,
+                        "samples": (
+                            [sample("2026-12-02T10:00:01Z", 3, 4)]
+                            if flagged
+                            else [
+                                sample("2026-12-02T10:00:30Z", 1, 2.05)
+                                | {"on_ground": False},
+                                sample("2026-12-02T10:01:00Z", 1, 2.1),
+                            ]
+                        ),
+                    }
                 ),
             )
         barrier = threading.Barrier(2)
@@ -646,9 +728,62 @@ def test_concurrent_flight_session_creation_is_idempotent():
         with ThreadPoolExecutor(max_workers=2) as executor:
             submissions_result = list(executor.map(lambda _: submit(), range(2)))
         assert submissions_result[0] == submissions_result[1]
+        with Session(engine) as session:
+            assert session.get(FlightSession, flight_id).status == (
+                "submitted" if flagged else "accepted"
+            )
+            ledger = session.scalars(
+                select(LedgerEntry).where(LedgerEntry.flight_session_id == flight_id)
+            ).all()
+            assert len(ledger) == (0 if flagged else 1)
+            if not flagged:
+                assert ledger[0].amount_minor_units == 100
+
+        monkeypatch.setattr(
+            reviews, "create_database_engine", lambda: create_engine(url)
+        )
+
+        def run(*args):
+            monkeypatch.setattr(sys, "argv", ["reviews", *args])
+            return reviews.main()
+
+        assert run("list") == 0
+        queue = json.loads(capsys.readouterr().out)
+        matches = [item for item in queue if item["flight_id"] == str(flight_id)]
+        assert len(matches) == (1 if flagged else 0)
+        if flagged:
+            assert "position_jumps" in matches[0]["review_reasons"]
+        assert run("show", str(flight_id)) == 0
+        evidence = json.loads(capsys.readouterr().out)
+        assert evidence["user"]["id"] == str(user_id)
+        assert evidence["flight"]["status"] == ("submitted" if flagged else "accepted")
+        assert run("show", str(uuid.uuid4())) == 1
+        assert "not found" in capsys.readouterr().err
+        with pytest.raises(SystemExit) as exc:
+            run("list", "--limit", "0")
+        assert exc.value.code == 2
+        capsys.readouterr()
     finally:
         try:
             with Session(engine) as session:
+                session.execute(
+                    delete(LedgerEntry).where(
+                        LedgerEntry.flight_session_id.in_(
+                            select(FlightSession.id).where(
+                                FlightSession.assignment_id == assignment_id
+                            )
+                        )
+                    )
+                )
+                session.execute(
+                    delete(FlightRecord).where(
+                        FlightRecord.flight_session_id.in_(
+                            select(FlightSession.id).where(
+                                FlightSession.assignment_id == assignment_id
+                            )
+                        )
+                    )
+                )
                 session.execute(
                     delete(FlightSubmission).where(
                         FlightSubmission.flight_session_id.in_(
@@ -687,6 +822,114 @@ def test_concurrent_flight_session_creation_is_idempotent():
                 session.commit()
         finally:
             engine.dispose()
+
+
+@pytest.mark.parametrize("reward", [101, 1])
+def test_company_reward_split_and_member_visibility(client, reward):
+    _, owner = account(client, "alice")
+    _, pilot = account(client, "bob")
+    _, outsider = account(client, "charlie")
+    mission_id = seed_offers(client)[0]
+    generator = client.app.dependency_overrides[get_session]()
+    try:
+        session = next(generator)
+        session.get(Mission, uuid.UUID(mission_id)).reward_minor_units = reward
+        session.commit()
+    finally:
+        generator.close()
+    client.post("/pilots", headers=pilot, json={"name": "Bob"})
+    company = client.post("/companies", headers=owner, json={"name": "Airline"}).json()
+    assert (
+        client.post(
+            f"/companies/{company['id']}/members",
+            headers=owner,
+            json={"username": "bob"},
+        ).status_code
+        == 201
+    )
+    plane = client.post(
+        "/aircraft",
+        headers=owner,
+        json={
+            "registration": "HB-ALP",
+            "aircraft_type": "C172",
+            "airport_identifier": "LSZB",
+            "company_id": company["id"],
+        },
+    ).json()
+    assignment = client.post(
+        f"/missions/{mission_id}/accept",
+        headers=pilot,
+        json={"aircraft_id": plane["id"]},
+    ).json()
+    flight = client.post(
+        f"/assignments/{assignment['id']}/flight-session", headers=pilot
+    ).json()
+    samples = [
+        sample("2026-12-02T10:00:00Z", 46, 7),
+        sample("2026-12-02T10:01:00Z", 46, 7.5) | {"on_ground": False},
+        sample("2026-12-02T10:02:00Z", 46, 8),
+    ]
+    assert (
+        client.post(
+            f"/flight-sessions/{flight['id']}/telemetry",
+            headers=pilot,
+            json={"version": 1, "samples": samples},
+        ).status_code
+        == 200
+    )
+    url = f"/flight-sessions/{flight['id']}/submit"
+    if reward == 101:
+
+        def fail_ledger(mapper, connection, target):
+            raise RuntimeError("simulated ledger failure")
+
+        event.listen(LedgerEntry, "before_insert", fail_ledger)
+        try:
+            with pytest.raises(RuntimeError, match="simulated ledger failure"):
+                client.post(url, headers=pilot)
+        finally:
+            event.remove(LedgerEntry, "before_insert", fail_ledger)
+        assert (
+            client.get(f"/flight-sessions/{flight['id']}", headers=pilot).json()[
+                "status"
+            ]
+            == "in_progress"
+        )
+        assert client.get("/flight-records", headers=pilot).json() == []
+        assert client.get("/ledger", headers=pilot).json() == []
+        assert (
+            client.get(f"/companies/{company['id']}/ledger", headers=pilot).json() == []
+        )
+        assert client.get("/aircraft", headers=owner).json()[0]["status"] == "in_flight"
+    assert client.post(url, headers=pilot).status_code == 200
+    assert client.post(url, headers=pilot).status_code == 200
+    pilot_entries = client.get("/ledger", headers=pilot).json()
+    company_url = f"/companies/{company['id']}/ledger"
+    entries = client.get(company_url, headers=owner).json()
+    assert len(entries) == 1
+    assert entries[0]["amount_minor_units"] == reward - reward // 5
+    assert len(pilot_entries) == (1 if reward // 5 else 0)
+    if pilot_entries:
+        assert pilot_entries[0]["amount_minor_units"] == reward // 5
+    assert client.get(company_url, headers=pilot).json() == entries
+    assert client.get(company_url, headers=outsider).status_code == 404
+    assert (
+        client.get(f"/companies/{company['id']}/balances", headers=outsider).status_code
+        == 404
+    )
+    assert client.get("/ledger").status_code == 401
+    assert client.get(f"/companies/{company['id']}/balances", headers=pilot).json() == [
+        {"currency": "CHF", "amount_minor_units": reward - reward // 5}
+    ]
+    assert client.get("/ledger", headers=owner).json() == []
+    assert (
+        client.get("/flight-records", headers=pilot).json()[0]["flight_session_id"]
+        == flight["id"]
+    )
+    assert (
+        client.get("/aircraft", headers=owner).json()[0]["airport_identifier"] == "LSZA"
+    )
 
 
 @pytest.mark.parametrize("same_mission", [True, False])

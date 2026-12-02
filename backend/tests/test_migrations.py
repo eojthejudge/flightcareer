@@ -117,6 +117,39 @@ def test_upgrade_preserves_existing_data():
                     ),
                     {"id": flight_id},
                 )
+            command.upgrade(config, "20261202_0008")
+            company_id = uuid.uuid4()
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "INSERT INTO companies (id, name) VALUES (:id, 'Existing company')"
+                    ),
+                    {"id": company_id},
+                )
+                connection.execute(
+                    text("UPDATE missions SET reward_minor_units = 101 WHERE id = :id"),
+                    {"id": mission_id},
+                )
+                connection.execute(
+                    text(
+                        "UPDATE flight_sessions SET status = 'submitted' WHERE id = :id"
+                    ),
+                    {"id": flight_id},
+                )
+                connection.execute(
+                    text(
+                        "UPDATE aircraft SET status = 'in_flight', owner_user_id = NULL, company_id = :company WHERE id = :id"
+                    ),
+                    {"id": aircraft_id, "company": company_id},
+                )
+                connection.execute(
+                    text(
+                        "INSERT INTO flight_submissions "
+                        "(flight_session_id, departure_distance_nm, arrival_distance_nm, review_reasons) "
+                        "VALUES (:id, 0, 0, '[]')"
+                    ),
+                    {"id": flight_id},
+                )
             command.upgrade(config, "head")
         with engine.connect() as connection:
             assert (
@@ -154,7 +187,30 @@ def test_upgrade_preserves_existing_data():
                     text("SELECT status FROM flight_sessions WHERE id = :id"),
                     {"id": flight_id},
                 )
-                == "created"
+                == "submitted"
+            )
+            reasons = connection.scalar(
+                text(
+                    "SELECT review_reasons FROM flight_submissions WHERE flight_session_id = :id"
+                ),
+                {"id": flight_id},
+            )
+            assert reasons == ["speed_history_incomplete"]
+            assert (
+                connection.scalar(
+                    text(
+                        "SELECT count(*) FROM ledger_entries WHERE flight_session_id = :id"
+                    ),
+                    {"id": flight_id},
+                )
+                == 0
+            )
+            assert (
+                connection.scalar(
+                    text("SELECT airport_identifier FROM aircraft WHERE id = :id"),
+                    {"id": aircraft_id},
+                )
+                == "LSZB"
             )
             with engine.connect() as verify:
                 row = verify.execute(
