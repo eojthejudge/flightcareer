@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import Session
 
-from app import assignments, flights
+from app import assignments, flights, telemetry
 from app.database import get_session
 from app.models import (
     Aircraft,
@@ -16,8 +16,24 @@ from app.models import (
     Mission,
     MissionAssignment,
     Pilot,
+    TelemetrySummary,
     User,
 )
+from app.schemas import TelemetryBatch
+
+
+def sample(timestamp, latitude=46.91, longitude=7.5):
+    return {
+        "timestamp": timestamp,
+        "aircraft_title": "C172",
+        "latitude": latitude,
+        "longitude": longitude,
+        "altitude_feet": 2000,
+        "groundspeed_knots": 0,
+        "fuel_percent": 80,
+        "engine_running": True,
+        "on_ground": True,
+    }
 
 
 def account(client, name):
@@ -243,6 +259,159 @@ def test_flight_session_creation_and_ownership(client):
     assert client.get("/aircraft", headers=alice).json()[0]["status"] == "in_flight"
 
 
+def test_telemetry_order_ownership_and_review_flags(client):
+    _, alice = account(client, "alice")
+    _, bob = account(client, "bob")
+    mission_id = seed_offers(client)[0]
+    client.post("/pilots", headers=alice, json={"name": "Alice"})
+    aircraft = client.post(
+        "/aircraft",
+        headers=alice,
+        json={
+            "registration": "HB-OWN",
+            "aircraft_type": "C172",
+            "airport_identifier": "LSZB",
+        },
+    ).json()
+    assignment = client.post(
+        f"/missions/{mission_id}/accept",
+        headers=alice,
+        json={"aircraft_id": aircraft["id"]},
+    ).json()
+    flight = client.post(
+        f"/assignments/{assignment['id']}/flight-session", headers=alice
+    ).json()
+    url = f"/flight-sessions/{flight['id']}/telemetry"
+    first = sample("2026-12-02T10:00:00Z")
+    second = sample("2026-12-02T10:00:01Z", latitude=46.9101)
+    batch = {"version": 1, "samples": [first, second]}
+    assert client.post(url, json=batch).status_code == 401
+    assert client.post(url, headers=bob, json=batch).status_code == 404
+    assert client.get(url, headers=alice).status_code == 404
+    assert (
+        client.post(
+            url, headers=alice, json={"version": 2, "samples": [first]}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            url, headers=alice, json={"version": True, "samples": [first]}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(url, headers=alice, json={"version": 1, "samples": []}).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            url, headers=alice, json={"version": 1, "samples": [second, first]}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            url,
+            headers=alice,
+            json={
+                "version": 1,
+                "samples": [first | {"timestamp": "2026-12-02T10:00:00"}],
+            },
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            url,
+            headers=alice,
+            json={"version": 1, "samples": [first | {"on_ground": "yes"}]},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            url,
+            headers=alice,
+            json={"version": 1, "samples": [first | {"fuel_percent": 101}]},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            url, headers=alice, json={"version": 1, "samples": [first] * 101}
+        ).status_code
+        == 422
+    )
+
+    generator = client.app.dependency_overrides[get_session]()
+    try:
+        session = next(generator)
+        plane = session.get(Aircraft, uuid.UUID(aircraft["id"]))
+        plane.status = "maintenance"
+        session.commit()
+        assert client.post(url, headers=alice, json=batch).status_code == 409
+        assert client.get(url, headers=alice).status_code == 404
+        assert (
+            client.get(f"/flight-sessions/{flight['id']}", headers=alice).json()[
+                "status"
+            ]
+            == "created"
+        )
+        plane.status = "reserved"
+        session.commit()
+    finally:
+        generator.close()
+
+    response = client.post(url, headers=alice, json=batch)
+    assert response.status_code == 200
+    assert response.json()["sample_count"] == 2
+    assert response.json()["gap_count"] == 0
+    assert response.json()["jump_count"] == 0
+    assert (
+        client.get(f"/flight-sessions/{flight['id']}", headers=alice).json()["status"]
+        == "in_progress"
+    )
+    assert client.get("/aircraft", headers=alice).json()[0]["status"] == "in_flight"
+    assert client.post(url, headers=alice, json=batch).status_code == 409
+    assert client.get(url, headers=alice).json() == response.json()
+    assert client.get(url, headers=bob).status_code == 404
+
+    gap = sample("2026-12-02T10:03:00Z", latitude=46.9101)
+    jump = sample("2026-12-02T10:03:01Z", latitude=48)
+    response = client.post(
+        url, headers=alice, json={"version": 1, "samples": [gap, jump]}
+    )
+    summary = response.json()
+    assert response.status_code == 200
+    assert summary["sample_count"] == 4
+    assert summary["first_sample"] == first
+    assert summary["latest_sample"] == jump
+    assert summary["gap_count"] == 1
+    assert summary["jump_count"] == 1
+    assert summary["first_gap"]["from_sample"] == second
+    assert summary["first_gap"]["to_sample"] == gap
+    assert summary["first_jump"]["from_sample"] == gap
+    assert summary["first_jump"]["to_sample"] == jump
+
+    generator = client.app.dependency_overrides[get_session]()
+    try:
+        session = next(generator)
+        session.get(FlightSession, uuid.UUID(flight["id"])).status = "submitted"
+        session.commit()
+    finally:
+        generator.close()
+    assert (
+        client.post(
+            url,
+            headers=alice,
+            json={"version": 1, "samples": [sample("2026-12-02T10:03:02Z")]},
+        ).status_code
+        == 409
+    )
+    assert client.get(url, headers=alice).json() == summary
+
+
 def test_concurrent_flight_session_creation_is_idempotent():
     url = os.environ.get("TEST_DATABASE_URL")
     if not url:
@@ -318,9 +487,38 @@ def test_concurrent_flight_session_creation_is_idempotent():
             results = list(executor.map(lambda _: create(), range(2)))
         assert results[0][0] == results[1][0]
         assert sorted(created for _, created in results) == [False, True]
+        flight_id = results[0][0]
+        barrier = threading.Barrier(2)
+        batch = TelemetryBatch.model_validate(
+            {"version": 1, "samples": [sample("2026-12-02T10:00:00Z")]}
+        )
+
+        def upload():
+            with Session(engine) as session:
+                barrier.wait(timeout=10)
+                try:
+                    telemetry.ingest(session, user_id, flight_id, batch)
+                    return "accepted"
+                except telemetry.OutOfOrder:
+                    return "out_of_order"
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            uploads = list(executor.map(lambda _: upload(), range(2)))
+        assert sorted(uploads) == ["accepted", "out_of_order"]
+        with Session(engine) as session:
+            assert session.get(TelemetrySummary, flight_id).sample_count == 1
     finally:
         try:
             with Session(engine) as session:
+                session.execute(
+                    delete(TelemetrySummary).where(
+                        TelemetrySummary.flight_session_id.in_(
+                            select(FlightSession.id).where(
+                                FlightSession.assignment_id == assignment_id
+                            )
+                        )
+                    )
+                )
                 session.execute(
                     delete(FlightSession).where(
                         FlightSession.assignment_id == assignment_id

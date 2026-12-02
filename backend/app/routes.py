@@ -6,7 +6,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import assignments, flights
+from app import assignments, flights, telemetry
 from app.auth import create_access_token, current_user, password_hash
 from app.database import get_session, is_unique_violation
 from app.models import (
@@ -18,6 +18,7 @@ from app.models import (
     Mission,
     MissionAssignment,
     Pilot,
+    TelemetrySummary,
     User,
 )
 from app.schemas import (
@@ -36,6 +37,8 @@ from app.schemas import (
     PilotResponse,
     RegisterRequest,
     TokenResponse,
+    TelemetryBatch,
+    TelemetrySummaryResponse,
     UserResponse,
 )
 
@@ -313,3 +316,44 @@ def get_flight_session(flight_id: uuid.UUID, session: Db, user: AuthenticatedUse
     if flight is None:
         raise HTTPException(status_code=404, detail="Flight session not found")
     return flight
+
+
+@router.post(
+    "/flight-sessions/{flight_id}/telemetry", response_model=TelemetrySummaryResponse
+)
+def upload_telemetry(
+    flight_id: uuid.UUID, body: TelemetryBatch, session: Db, user: AuthenticatedUser
+):
+    try:
+        return telemetry.ingest(session, user.id, flight_id, body)
+    except telemetry.FlightNotFound as exc:
+        raise HTTPException(status_code=404, detail="Flight session not found") from exc
+    except telemetry.FlightNotWritable as exc:
+        raise HTTPException(
+            status_code=409, detail="Flight cannot receive telemetry"
+        ) from exc
+    except telemetry.InvalidReservation as exc:
+        raise HTTPException(
+            status_code=409, detail="Aircraft reservation is no longer valid"
+        ) from exc
+    except telemetry.OutOfOrder as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Sample timestamps must be later than the latest accepted sample",
+        ) from exc
+
+
+@router.get(
+    "/flight-sessions/{flight_id}/telemetry", response_model=TelemetrySummaryResponse
+)
+def get_telemetry(flight_id: uuid.UUID, session: Db, user: AuthenticatedUser):
+    summary = session.scalar(
+        select(TelemetrySummary)
+        .join(FlightSession, TelemetrySummary.flight_session_id == FlightSession.id)
+        .join(MissionAssignment, FlightSession.assignment_id == MissionAssignment.id)
+        .join(Pilot, MissionAssignment.pilot_id == Pilot.id)
+        .where(FlightSession.id == flight_id, Pilot.user_id == user.id)
+    )
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Telemetry summary not found")
+    return summary

@@ -9,6 +9,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    JSON,
     Numeric,
     String,
     UniqueConstraint,
@@ -178,3 +179,18 @@ class FlightSession(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class TelemetrySummary(Base):
+    __tablename__ = "telemetry_summaries"
+
+    flight_session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("flight_sessions.id"), primary_key=True
+    )
+    sample_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    first_sample: Mapped[dict] = mapped_column(JSON, nullable=False)
+    latest_sample: Mapped[dict] = mapped_column(JSON, nullable=False)
+    gap_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    jump_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    first_gap: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    first_jump: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))

@@ -97,6 +97,16 @@ def test_upgrade_preserves_existing_data():
                         "aircraft": aircraft_id,
                     },
                 )
+            command.upgrade(config, "20261202_0006")
+            flight_id = uuid.uuid4()
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "INSERT INTO flight_sessions (id, assignment_id, status) "
+                        "VALUES (:id, :assignment, 'created')"
+                    ),
+                    {"id": flight_id, "assignment": assignment_id},
+                )
             command.upgrade(config, "head")
         with engine.connect() as connection:
             assert (
@@ -128,6 +138,13 @@ def test_upgrade_preserves_existing_data():
                     {"id": assignment_id},
                 )
                 == aircraft_id
+            )
+            assert (
+                connection.scalar(
+                    text("SELECT status FROM flight_sessions WHERE id = :id"),
+                    {"id": flight_id},
+                )
+                == "created"
             )
             assert (
                 connection.scalar(text("SELECT version_num FROM alembic_version"))

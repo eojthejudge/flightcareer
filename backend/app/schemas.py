@@ -1,14 +1,17 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
     BeforeValidator,
+    AwareDatetime,
     ConfigDict,
     Field,
+    StrictBool,
     StringConstraints,
+    field_validator,
     model_validator,
 )
 
@@ -197,3 +200,60 @@ class FlightSessionResponse(BaseModel):
     assignment_id: uuid.UUID
     status: Literal["created", "in_progress", "submitted", "accepted", "rejected"]
     created_at: datetime
+
+
+class TelemetrySample(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    timestamp: AwareDatetime
+    aircraft_title: str = Field(min_length=1, max_length=256)
+    latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    altitude_feet: float = Field(allow_inf_nan=False)
+    groundspeed_knots: float = Field(ge=0, allow_inf_nan=False)
+    fuel_percent: float = Field(ge=0, le=100, allow_inf_nan=False)
+    engine_running: StrictBool
+    on_ground: StrictBool
+
+    @field_validator("timestamp")
+    @classmethod
+    def normalize_timestamp(cls, value: datetime) -> datetime:
+        try:
+            return value.astimezone(timezone.utc)
+        except OverflowError as exc:
+            raise ValueError("Timestamp cannot be represented in UTC") from exc
+
+
+class TelemetryBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(strict=True, ge=1, le=1)
+    samples: list[TelemetrySample] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_order(self):
+        if any(
+            a.timestamp >= b.timestamp for a, b in zip(self.samples, self.samples[1:])
+        ):
+            raise ValueError("Sample timestamps must be strictly increasing")
+        return self
+
+
+class TelemetryAnomaly(BaseModel):
+    from_sample: TelemetrySample
+    to_sample: TelemetrySample
+    elapsed_seconds: float
+    calculated_speed_knots: float
+
+
+class TelemetrySummaryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    flight_session_id: uuid.UUID
+    sample_count: int
+    first_sample: TelemetrySample
+    latest_sample: TelemetrySample
+    gap_count: int
+    jump_count: int
+    first_gap: TelemetryAnomaly | None
+    first_jump: TelemetryAnomaly | None
