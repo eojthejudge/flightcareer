@@ -141,3 +141,18 @@ class Mission(Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     passenger_count: Mapped[int | None] = mapped_column(Integer)
     cargo_kg: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+
+
+class MissionAssignment(Base):
+    __tablename__ = "mission_assignments"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    mission_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("missions.id"), unique=True, nullable=False
+    )
+    pilot_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pilots.id"), index=True, nullable=False
+    )
+    aircraft_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("aircraft.id"), index=True, nullable=False
+    )

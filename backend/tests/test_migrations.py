@@ -47,6 +47,24 @@ def test_upgrade_preserves_existing_data():
                         "VALUES ('LSZB', 'Bern', 46.9, 7.5)"
                     )
                 )
+            command.upgrade(config, "20261202_0004")
+            mission_id = uuid.uuid4()
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "INSERT INTO airports (identifier, name, latitude, longitude) "
+                        "VALUES ('LSZA', 'Lugano', 46, 8)"
+                    )
+                )
+                connection.execute(
+                    text(
+                        "INSERT INTO missions (id, reference, title, kind, "
+                        "departure_airport, arrival_airport, reward_minor_units, "
+                        "currency, passenger_count) VALUES (:id, 'EXISTING', 'Trip', "
+                        "'passenger', 'LSZB', 'LSZA', 100, 'CHF', 1)"
+                    ),
+                    {"id": mission_id},
+                )
             command.upgrade(config, "head")
         with engine.connect() as connection:
             assert (
@@ -64,6 +82,13 @@ def test_upgrade_preserves_existing_data():
                     text("SELECT name FROM airports WHERE identifier = 'LSZB'")
                 )
                 == "Bern"
+            )
+            assert (
+                connection.scalar(
+                    text("SELECT reference FROM missions WHERE id = :id"),
+                    {"id": mission_id},
+                )
+                == "EXISTING"
             )
             assert (
                 connection.scalar(text("SELECT version_num FROM alembic_version"))

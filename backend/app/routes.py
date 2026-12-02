@@ -6,6 +6,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import assignments
 from app.auth import create_access_token, current_user, password_hash
 from app.database import get_session, is_unique_violation
 from app.models import (
@@ -14,6 +15,7 @@ from app.models import (
     Company,
     CompanyMembership,
     Mission,
+    MissionAssignment,
     Pilot,
     User,
 )
@@ -25,6 +27,8 @@ from app.schemas import (
     CompanyResponse,
     LoginRequest,
     MemberResponse,
+    MissionAcceptRequest,
+    MissionAssignmentResponse,
     MissionResponse,
     NameRequest,
     PilotResponse,
@@ -223,4 +227,53 @@ def list_aircraft(session: Db, user: AuthenticatedUser):
 
 @router.get("/missions", response_model=list[MissionResponse])
 def list_missions(session: Db, user: AuthenticatedUser):
-    return session.scalars(select(Mission).order_by(Mission.reference)).all()
+    return session.scalars(
+        select(Mission)
+        .where(
+            ~select(MissionAssignment.id)
+            .where(MissionAssignment.mission_id == Mission.id)
+            .exists()
+        )
+        .order_by(Mission.reference)
+    ).all()
+
+
+@router.post(
+    "/missions/{mission_id}/accept",
+    response_model=MissionAssignmentResponse,
+    status_code=201,
+)
+def accept_mission(
+    mission_id: uuid.UUID,
+    body: MissionAcceptRequest,
+    session: Db,
+    user: AuthenticatedUser,
+):
+    errors = {
+        assignments.PilotRequired: (409, "Create a pilot before accepting a mission"),
+        assignments.MissionNotFound: (404, "Mission not found"),
+        assignments.MissionUnavailable: (409, "Mission is already assigned"),
+        assignments.AircraftNotFound: (404, "Aircraft not found"),
+        assignments.AircraftUnavailable: (409, "Aircraft is not available"),
+        assignments.AircraftWrongLocation: (
+            409,
+            "Aircraft is not at the departure airport",
+        ),
+    }
+    try:
+        return assignments.accept_mission(
+            session, user.id, mission_id, body.aircraft_id
+        )
+    except assignments.AssignmentError as exc:
+        code, detail = errors[type(exc)]
+        raise HTTPException(status_code=code, detail=detail) from exc
+
+
+@router.get("/assignments", response_model=list[MissionAssignmentResponse])
+def list_assignments(session: Db, user: AuthenticatedUser):
+    return session.scalars(
+        select(MissionAssignment)
+        .join(Pilot, MissionAssignment.pilot_id == Pilot.id)
+        .where(Pilot.user_id == user.id)
+        .order_by(MissionAssignment.id)
+    ).all()

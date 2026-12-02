@@ -172,3 +172,18 @@ class MissionResponse(MissionCreate):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+
+
+class MissionAcceptRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    aircraft_id: uuid.UUID
+
+
+class MissionAssignmentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    mission_id: uuid.UUID
+    pilot_id: uuid.UUID
+    aircraft_id: uuid.UUID

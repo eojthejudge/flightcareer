@@ -4,7 +4,7 @@ FlightCareer is a planned self-hosted career platform for Microsoft Flight Simul
 
 ## Status
 
-The API supports account registration and login, one pilot per user, companies with owner-managed membership, personal or company aircraft at known airports, and operator-created mission offers. Mission acceptance and the career loop are still planned. The MSFS 2024 SimConnect proof of concept has connected to a running simulator, streamed telemetry to a separate local API, and reconnected after restarting the client. Automatic reconnect after a simulator restart is implemented but not yet verified.
+The API supports account registration and login, one pilot per user, companies with owner-managed membership, personal or company aircraft at known airports, operator-created mission offers, and mission acceptance with aircraft reservation. Flight completion and payouts are still planned. The MSFS 2024 SimConnect proof of concept has connected to a running simulator, streamed telemetry to a separate local API, and reconnected after restarting the client. Automatic reconnect after a simulator restart is implemented but not yet verified.
 
 The current prototype reads aircraft identity, position, altitude, groundspeed, fuel, engine state, and on-ground state once per second. Its FastAPI receiver keeps sessions in memory and has no authentication; it listens on loopback for local development only. **Do not expose it to a network or treat it as a production service.**
 
@@ -31,7 +31,7 @@ The airport catalog starts empty. After starting Compose, an operator can add an
 docker compose run --rm --no-deps api python -m app.airports LSZB "Bern Airport" 46.9141 7.4972
 ```
 
-Authenticated users can list `/airports` and create or list `/aircraft`. Aircraft are personal by default; providing a `company_id` creates a company aircraft and requires the company owner role. Company members can view shared aircraft but cannot create them. Aircraft records start as available; purchases, reservations, relocation, and mission validation are not implemented. Airport bulk import is planned.
+Authenticated users can list `/airports` and create or list `/aircraft`. Aircraft are personal by default; providing a `company_id` creates a company aircraft and requires the company owner role. Company members can view and reserve shared aircraft but cannot create them. Aircraft records start as available; purchases and relocation are not implemented. Airport bulk import is planned.
 
 After adding both airports, an operator can create an offer:
 
@@ -39,7 +39,7 @@ After adding both airports, an operator can create an offer:
 docker compose run --rm --no-deps api python -m app.missions CHARTER-001 "Bern to Lugano" passenger LSZB LSZA 135000 CHF --passengers 4
 ```
 
-The amount is in the currency's minor units (135000 = CHF 1,350.00). Cargo offers use `cargo` and `--cargo-kg` instead of `--passengers`. References must be unique. All authenticated users can list offers through `/missions`; creation is operator-only. Offers cannot yet be accepted, assigned, or paid.
+The amount is in the currency's minor units (135000 = CHF 1,350.00). Cargo offers use `cargo` and `--cargo-kg` instead of `--passengers`. References must be unique. All authenticated users can list available offers through `/missions`; creation is operator-only. A user with a pilot can accept an offer via `POST /missions/{mission_id}/accept` with `{"aircraft_id": "..."}`. The aircraft must be available, at the departure airport, and personally owned or owned by a company the user belongs to. The operation reserves the aircraft and removes the offer from the available list; users can see their own assignments at `/assignments`. Cancellation, releasing reservations, flight completion, and payouts are not yet implemented.
 
 For simulator telemetry setup and its separate local receiver, see [`telemetry-poc/README.md`](telemetry-poc/README.md). The prototype is not yet integrated with the new API.
 
