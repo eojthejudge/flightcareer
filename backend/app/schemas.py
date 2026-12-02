@@ -257,3 +257,14 @@ class TelemetrySummaryResponse(BaseModel):
     jump_count: int
     first_gap: TelemetryAnomaly | None
     first_jump: TelemetryAnomaly | None
+    airborne_seen: bool | None
+
+
+class FlightSubmissionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    flight_session_id: uuid.UUID
+    submitted_at: datetime
+    departure_distance_nm: float
+    arrival_distance_nm: float
+    review_reasons: list[str]

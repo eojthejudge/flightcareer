@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     Float,
@@ -194,3 +195,18 @@ class TelemetrySummary(Base):
     jump_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
     first_gap: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     first_jump: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    airborne_seen: Mapped[bool | None] = mapped_column(Boolean)
+
+
+class FlightSubmission(Base):
+    __tablename__ = "flight_submissions"
+
+    flight_session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("flight_sessions.id"), primary_key=True
+    )
+    submitted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    departure_distance_nm: Mapped[float] = mapped_column(Float, nullable=False)
+    arrival_distance_nm: Mapped[float] = mapped_column(Float, nullable=False)
+    review_reasons: Mapped[list[str]] = mapped_column(JSON, nullable=False)

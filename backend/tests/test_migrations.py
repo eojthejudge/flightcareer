@@ -107,6 +107,16 @@ def test_upgrade_preserves_existing_data():
                     ),
                     {"id": flight_id, "assignment": assignment_id},
                 )
+            command.upgrade(config, "20261202_0007")
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "INSERT INTO telemetry_summaries "
+                        "(flight_session_id, sample_count, first_sample, latest_sample, gap_count, jump_count) "
+                        "VALUES (:id, 1, '{\"on_ground\": true}', '{\"on_ground\": true}', 0, 0)"
+                    ),
+                    {"id": flight_id},
+                )
             command.upgrade(config, "head")
         with engine.connect() as connection:
             assert (
@@ -146,6 +156,15 @@ def test_upgrade_preserves_existing_data():
                 )
                 == "created"
             )
+            with engine.connect() as verify:
+                row = verify.execute(
+                    text(
+                        "SELECT sample_count, airborne_seen FROM telemetry_summaries WHERE flight_session_id = :id"
+                    ),
+                    {"id": flight_id},
+                ).one()
+                assert row.sample_count == 1
+                assert row.airborne_seen is None
             assert (
                 connection.scalar(text("SELECT version_num FROM alembic_version"))
                 == ScriptDirectory.from_config(config).get_current_head()

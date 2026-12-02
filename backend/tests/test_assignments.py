@@ -7,12 +7,13 @@ import pytest
 from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import Session
 
-from app import assignments, flights, telemetry
+from app import assignments, flights, submissions, telemetry
 from app.database import get_session
 from app.models import (
     Aircraft,
     Airport,
     FlightSession,
+    FlightSubmission,
     Mission,
     MissionAssignment,
     Pilot,
@@ -412,6 +413,125 @@ def test_telemetry_order_ownership_and_review_flags(client):
     assert client.get(url, headers=alice).json() == summary
 
 
+@pytest.mark.parametrize(
+    "scenario", ["normal", "suspicious", "legacy", "airborne_start"]
+)
+def test_submission_validates_arrival_and_preserves_review_evidence(client, scenario):
+    _, alice = account(client, "alice")
+    _, bob = account(client, "bob")
+    mission_id = seed_offers(client)[0]
+    client.post("/pilots", headers=alice, json={"name": "Alice"})
+    aircraft = client.post(
+        "/aircraft",
+        headers=alice,
+        json={
+            "registration": "HB-OWN",
+            "aircraft_type": "C172",
+            "airport_identifier": "LSZB",
+        },
+    ).json()
+    assignment = client.post(
+        f"/missions/{mission_id}/accept",
+        headers=alice,
+        json={"aircraft_id": aircraft["id"]},
+    ).json()
+    flight = client.post(
+        f"/assignments/{assignment['id']}/flight-session", headers=alice
+    ).json()
+    flight_url = f"/flight-sessions/{flight['id']}"
+    url = f"{flight_url}/submit"
+    telemetry_url = f"{flight_url}/telemetry"
+    assert client.post(url).status_code == 401
+    assert client.post(url, headers=bob).status_code == 404
+    assert client.post(url, headers=alice).status_code == 409
+
+    start = sample("2026-12-02T10:00:00Z", 46.1 if scenario == "suspicious" else 46, 7)
+    if scenario == "airborne_start":
+        start["on_ground"] = False
+    assert (
+        client.post(
+            telemetry_url, headers=alice, json={"version": 1, "samples": [start]}
+        ).status_code
+        == 200
+    )
+    assert client.post(url, headers=alice).status_code == 409
+    middle = sample(
+        "2026-12-02T10:05:00Z" if scenario == "suspicious" else "2026-12-02T10:01:00Z",
+        46,
+        7.5,
+    )
+    middle["on_ground"] = scenario == "suspicious"
+    end = sample(
+        "2026-12-02T10:05:01Z" if scenario == "suspicious" else "2026-12-02T10:02:01Z",
+        46,
+        8,
+    )
+    assert (
+        client.post(
+            telemetry_url, headers=alice, json={"version": 1, "samples": [middle]}
+        ).status_code
+        == 200
+    )
+    if scenario != "suspicious":
+        assert client.post(url, headers=alice).status_code == 409
+        overhead = sample("2026-12-02T10:02:00Z", 46, 8) | {"on_ground": False}
+        assert (
+            client.post(
+                telemetry_url,
+                headers=alice,
+                json={"version": 1, "samples": [overhead]},
+            ).status_code
+            == 200
+        )
+        response = client.post(url, headers=alice)
+        assert response.status_code == 409
+        assert "on the ground" in response.json()["detail"]
+    assert (
+        client.post(
+            telemetry_url, headers=alice, json={"version": 1, "samples": [end]}
+        ).status_code
+        == 200
+    )
+    if scenario == "legacy":
+        generator = client.app.dependency_overrides[get_session]()
+        try:
+            session = next(generator)
+            session.get(TelemetrySummary, uuid.UUID(flight["id"])).airborne_seen = None
+            session.commit()
+        finally:
+            generator.close()
+    response = client.post(url, headers=alice)
+    assert response.status_code == 200
+    submission = response.json()
+    assert submission["flight_session_id"] == flight["id"]
+    assert submission["arrival_distance_nm"] == 0
+    assert (
+        submission["review_reasons"]
+        == {
+            "normal": [],
+            "suspicious": [
+                "departure_too_far",
+                "no_airborne_sample",
+                "telemetry_gaps",
+                "position_jumps",
+            ],
+            "legacy": ["airborne_history_incomplete"],
+            "airborne_start": ["departure_not_on_ground"],
+        }[scenario]
+    )
+    assert client.post(url, headers=alice).json() == submission
+    assert client.get(flight_url, headers=alice).json()["status"] == "submitted"
+    assert client.get("/aircraft", headers=alice).json()[0]["status"] == "in_flight"
+    assert (
+        client.post(
+            telemetry_url,
+            headers=alice,
+            json={"version": 1, "samples": [sample("2026-12-02T10:06:00Z", 46, 8)]},
+        ).status_code
+        == 409
+    )
+
+
 def test_concurrent_flight_session_creation_is_idempotent():
     url = os.environ.get("TEST_DATABASE_URL")
     if not url:
@@ -507,9 +627,37 @@ def test_concurrent_flight_session_creation_is_idempotent():
         assert sorted(uploads) == ["accepted", "out_of_order"]
         with Session(engine) as session:
             assert session.get(TelemetrySummary, flight_id).sample_count == 1
+            telemetry.ingest(
+                session,
+                user_id,
+                flight_id,
+                TelemetryBatch.model_validate(
+                    {"version": 1, "samples": [sample("2026-12-02T10:00:01Z", 3, 4)]}
+                ),
+            )
+        barrier = threading.Barrier(2)
+
+        def submit():
+            with Session(engine) as session:
+                barrier.wait(timeout=10)
+                result = submissions.submit(session, user_id, flight_id)
+                return result.flight_session_id, result.submitted_at
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            submissions_result = list(executor.map(lambda _: submit(), range(2)))
+        assert submissions_result[0] == submissions_result[1]
     finally:
         try:
             with Session(engine) as session:
+                session.execute(
+                    delete(FlightSubmission).where(
+                        FlightSubmission.flight_session_id.in_(
+                            select(FlightSession.id).where(
+                                FlightSession.assignment_id == assignment_id
+                            )
+                        )
+                    )
+                )
                 session.execute(
                     delete(TelemetrySummary).where(
                         TelemetrySummary.flight_session_id.in_(

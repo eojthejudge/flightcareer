@@ -36,16 +36,24 @@ class OutOfOrder(Exception):
     pass
 
 
-def transition(first: TelemetrySample, second: TelemetrySample) -> dict:
-    elapsed = (second.timestamp - first.timestamp).total_seconds()
-    lat1, lat2 = math.radians(first.latitude), math.radians(second.latitude)
+def distance_nm(
+    latitude1: float, longitude1: float, latitude2: float, longitude2: float
+) -> float:
+    lat1, lat2 = math.radians(latitude1), math.radians(latitude2)
     dlat = lat2 - lat1
-    dlon = math.radians(second.longitude - first.longitude)
+    dlon = math.radians(longitude2 - longitude1)
     a = (
         math.sin(dlat / 2) ** 2
         + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
     )
-    distance = 2 * EARTH_RADIUS_NM * math.asin(math.sqrt(min(1.0, max(0.0, a))))
+    return 2 * EARTH_RADIUS_NM * math.asin(math.sqrt(min(1.0, max(0.0, a))))
+
+
+def transition(first: TelemetrySample, second: TelemetrySample) -> dict:
+    elapsed = (second.timestamp - first.timestamp).total_seconds()
+    distance = distance_nm(
+        first.latitude, first.longitude, second.latitude, second.longitude
+    )
     return {
         "from_sample": first.model_dump(mode="json"),
         "to_sample": second.model_dump(mode="json"),
@@ -113,10 +121,13 @@ def ingest(
             latest_sample=first,
             gap_count=0,
             jump_count=0,
+            airborne_seen=False,
         )
         session.add(summary)
 
     for sample in batch.samples:
+        if not sample.on_ground:
+            summary.airborne_seen = True
         if previous is not None:
             event = transition(previous, sample)
             if event["elapsed_seconds"] > MAX_GAP_SECONDS:

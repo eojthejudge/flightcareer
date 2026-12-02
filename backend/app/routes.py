@@ -6,7 +6,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import assignments, flights, telemetry
+from app import assignments, flights, submissions, telemetry
 from app.auth import create_access_token, current_user, password_hash
 from app.database import get_session, is_unique_violation
 from app.models import (
@@ -28,6 +28,7 @@ from app.schemas import (
     AirportResponse,
     CompanyResponse,
     FlightSessionResponse,
+    FlightSubmissionResponse,
     LoginRequest,
     MemberResponse,
     MissionAcceptRequest,
@@ -357,3 +358,26 @@ def get_telemetry(flight_id: uuid.UUID, session: Db, user: AuthenticatedUser):
     if summary is None:
         raise HTTPException(status_code=404, detail="Telemetry summary not found")
     return summary
+
+
+@router.post(
+    "/flight-sessions/{flight_id}/submit", response_model=FlightSubmissionResponse
+)
+def submit_flight(flight_id: uuid.UUID, session: Db, user: AuthenticatedUser):
+    try:
+        return submissions.submit(session, user.id, flight_id)
+    except submissions.FlightNotFound as exc:
+        raise HTTPException(status_code=404, detail="Flight session not found") from exc
+    except submissions.FlightNotSubmittable as exc:
+        raise HTTPException(
+            status_code=409, detail="Flight is not ready for submission"
+        ) from exc
+    except submissions.NotLanded as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Latest telemetry must show the aircraft on the ground",
+        ) from exc
+    except submissions.NotAtArrival as exc:
+        raise HTTPException(
+            status_code=409, detail="Aircraft is not at the arrival airport"
+        ) from exc
