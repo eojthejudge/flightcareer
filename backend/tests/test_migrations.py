@@ -65,6 +65,38 @@ def test_upgrade_preserves_existing_data():
                     ),
                     {"id": mission_id},
                 )
+            command.upgrade(config, "20261202_0005")
+            pilot_id, aircraft_id, assignment_id = (
+                uuid.uuid4(),
+                uuid.uuid4(),
+                uuid.uuid4(),
+            )
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "INSERT INTO pilots (id, user_id, name) VALUES (:id, :user, 'Pilot')"
+                    ),
+                    {"id": pilot_id, "user": user_id},
+                )
+                connection.execute(
+                    text(
+                        "INSERT INTO aircraft (id, registration, aircraft_type, airport_identifier, "
+                        "owner_user_id, status) VALUES (:id, 'HB-OLD', 'C172', 'LSZB', :user, 'reserved')"
+                    ),
+                    {"id": aircraft_id, "user": user_id},
+                )
+                connection.execute(
+                    text(
+                        "INSERT INTO mission_assignments (id, mission_id, pilot_id, aircraft_id) "
+                        "VALUES (:id, :mission, :pilot, :aircraft)"
+                    ),
+                    {
+                        "id": assignment_id,
+                        "mission": mission_id,
+                        "pilot": pilot_id,
+                        "aircraft": aircraft_id,
+                    },
+                )
             command.upgrade(config, "head")
         with engine.connect() as connection:
             assert (
@@ -89,6 +121,13 @@ def test_upgrade_preserves_existing_data():
                     {"id": mission_id},
                 )
                 == "EXISTING"
+            )
+            assert (
+                connection.scalar(
+                    text("SELECT aircraft_id FROM mission_assignments WHERE id = :id"),
+                    {"id": assignment_id},
+                )
+                == aircraft_id
             )
             assert (
                 connection.scalar(text("SELECT version_num FROM alembic_version"))

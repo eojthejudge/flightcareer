@@ -1,12 +1,12 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import assignments
+from app import assignments, flights
 from app.auth import create_access_token, current_user, password_hash
 from app.database import get_session, is_unique_violation
 from app.models import (
@@ -14,6 +14,7 @@ from app.models import (
     Airport,
     Company,
     CompanyMembership,
+    FlightSession,
     Mission,
     MissionAssignment,
     Pilot,
@@ -25,6 +26,7 @@ from app.schemas import (
     AircraftResponse,
     AirportResponse,
     CompanyResponse,
+    FlightSessionResponse,
     LoginRequest,
     MemberResponse,
     MissionAcceptRequest,
@@ -277,3 +279,37 @@ def list_assignments(session: Db, user: AuthenticatedUser):
         .where(Pilot.user_id == user.id)
         .order_by(MissionAssignment.id)
     ).all()
+
+
+@router.post(
+    "/assignments/{assignment_id}/flight-session",
+    response_model=FlightSessionResponse,
+    status_code=201,
+)
+def create_flight_session(
+    assignment_id: uuid.UUID, response: Response, session: Db, user: AuthenticatedUser
+):
+    try:
+        flight, created = flights.create_flight_session(session, user.id, assignment_id)
+    except flights.AssignmentNotFound as exc:
+        raise HTTPException(status_code=404, detail="Assignment not found") from exc
+    except flights.InvalidReservation as exc:
+        raise HTTPException(
+            status_code=409, detail="Aircraft reservation is no longer valid"
+        ) from exc
+    if not created:
+        response.status_code = 200
+    return flight
+
+
+@router.get("/flight-sessions/{flight_id}", response_model=FlightSessionResponse)
+def get_flight_session(flight_id: uuid.UUID, session: Db, user: AuthenticatedUser):
+    flight = session.scalar(
+        select(FlightSession)
+        .join(MissionAssignment, FlightSession.assignment_id == MissionAssignment.id)
+        .join(Pilot, MissionAssignment.pilot_id == Pilot.id)
+        .where(FlightSession.id == flight_id, Pilot.user_id == user.id)
+    )
+    if flight is None:
+        raise HTTPException(status_code=404, detail="Flight session not found")
+    return flight

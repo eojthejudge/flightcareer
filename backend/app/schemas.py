@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -187,3 +188,12 @@ class MissionAssignmentResponse(BaseModel):
     mission_id: uuid.UUID
     pilot_id: uuid.UUID
     aircraft_id: uuid.UUID
+
+
+class FlightSessionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    assignment_id: uuid.UUID
+    status: Literal["created", "in_progress", "submitted", "accepted", "rejected"]
+    created_at: datetime

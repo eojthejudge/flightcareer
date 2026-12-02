@@ -1,15 +1,18 @@
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    DateTime,
     Float,
     ForeignKey,
     Integer,
     Numeric,
     String,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
@@ -155,4 +158,23 @@ class MissionAssignment(Base):
     )
     aircraft_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("aircraft.id"), index=True, nullable=False
+    )
+
+
+class FlightSession(Base):
+    __tablename__ = "flight_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('created', 'in_progress', 'submitted', 'accepted', 'rejected')",
+            name="ck_flight_session_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    assignment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("mission_assignments.id"), unique=True, nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="created")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )

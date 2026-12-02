@@ -7,9 +7,17 @@ import pytest
 from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import Session
 
-from app import assignments
+from app import assignments, flights
 from app.database import get_session
-from app.models import Aircraft, Airport, Mission, MissionAssignment, Pilot, User
+from app.models import (
+    Aircraft,
+    Airport,
+    FlightSession,
+    Mission,
+    MissionAssignment,
+    Pilot,
+    User,
+)
 
 
 def account(client, name):
@@ -157,6 +165,182 @@ def test_acceptance_permissions_and_reservation(client):
         )["status"]
         == "reserved"
     )
+    flight_url = f"/assignments/{accepted.json()['id']}/flight-session"
+    assert client.post(flight_url, headers=alice).status_code == 404
+    assert client.post(flight_url, headers=bob).status_code == 201
+
+
+def test_flight_session_creation_and_ownership(client):
+    _, alice = account(client, "alice")
+    _, bob = account(client, "bob")
+    mission_id = seed_offers(client)[0]
+    client.post("/pilots", headers=alice, json={"name": "Alice"})
+    aircraft = client.post(
+        "/aircraft",
+        headers=alice,
+        json={
+            "registration": "HB-OWN",
+            "aircraft_type": "C172",
+            "airport_identifier": "LSZB",
+        },
+    ).json()
+    assignment = client.post(
+        f"/missions/{mission_id}/accept",
+        headers=alice,
+        json={"aircraft_id": aircraft["id"]},
+    ).json()
+    endpoint = f"/assignments/{assignment['id']}/flight-session"
+    assert client.post(endpoint).status_code == 401
+    assert client.post(endpoint, headers=bob).status_code == 404
+    assert (
+        client.post(
+            f"/assignments/{uuid.uuid4()}/flight-session", headers=alice
+        ).status_code
+        == 404
+    )
+
+    generator = client.app.dependency_overrides[get_session]()
+    try:
+        session = next(generator)
+        plane = session.get(Aircraft, uuid.UUID(aircraft["id"]))
+        plane.status = "maintenance"
+        session.commit()
+        assert client.post(endpoint, headers=alice).status_code == 409
+        assert session.scalar(select(FlightSession)) is None
+        plane.status = "reserved"
+        plane.airport_identifier = "LSZA"
+        session.commit()
+        assert client.post(endpoint, headers=alice).status_code == 409
+        plane.airport_identifier = "LSZB"
+        session.commit()
+    finally:
+        generator.close()
+
+    created = client.post(endpoint, headers=alice)
+    assert created.status_code == 201
+    flight = created.json()
+    assert flight["assignment_id"] == assignment["id"]
+    assert flight["status"] == "created"
+    assert flight["created_at"].endswith("Z")
+    assert client.get("/aircraft", headers=alice).json()[0]["status"] == "reserved"
+    generator = client.app.dependency_overrides[get_session]()
+    try:
+        session = next(generator)
+        session.get(Aircraft, uuid.UUID(aircraft["id"])).status = "in_flight"
+        session.commit()
+    finally:
+        generator.close()
+    retry = client.post(endpoint, headers=alice)
+    assert retry.status_code == 200
+    assert retry.json() == flight
+    url = f"/flight-sessions/{flight['id']}"
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=bob).status_code == 404
+    assert client.get(url, headers=alice).json() == flight
+    assert (
+        client.get(f"/flight-sessions/{uuid.uuid4()}", headers=alice).status_code == 404
+    )
+    assert client.get("/aircraft", headers=alice).json()[0]["status"] == "in_flight"
+
+
+def test_concurrent_flight_session_creation_is_idempotent():
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Set TEST_DATABASE_URL to a migrated PostgreSQL test database")
+    engine = create_engine(url, connect_args={"options": "-c lock_timeout=5000"})
+    suffix = uuid.uuid4().hex[:10].upper()
+    departure, arrival = "D" + suffix, "A" + suffix
+    user_id, pilot_id, aircraft_id, mission_id, assignment_id = (
+        uuid.uuid4() for _ in range(5)
+    )
+    try:
+        with Session(engine) as session:
+            session.add_all(
+                [
+                    Airport(
+                        identifier=departure, name="Departure", latitude=1, longitude=2
+                    ),
+                    Airport(
+                        identifier=arrival, name="Arrival", latitude=3, longitude=4
+                    ),
+                    User(
+                        id=user_id, username=f"u{suffix.lower()}", password_hash="hash"
+                    ),
+                ]
+            )
+            session.flush()
+            session.add_all(
+                [
+                    Pilot(id=pilot_id, user_id=user_id, name="Pilot"),
+                    Aircraft(
+                        id=aircraft_id,
+                        registration=f"T{suffix}",
+                        aircraft_type="C172",
+                        airport_identifier=departure,
+                        owner_user_id=user_id,
+                        status="reserved",
+                    ),
+                    Mission(
+                        id=mission_id,
+                        reference=f"M{suffix}",
+                        title="Test",
+                        kind="passenger",
+                        departure_airport=departure,
+                        arrival_airport=arrival,
+                        reward_minor_units=100,
+                        currency="CHF",
+                        passenger_count=1,
+                    ),
+                ]
+            )
+            session.flush()
+            session.add(
+                MissionAssignment(
+                    id=assignment_id,
+                    mission_id=mission_id,
+                    pilot_id=pilot_id,
+                    aircraft_id=aircraft_id,
+                )
+            )
+            session.commit()
+
+        barrier = threading.Barrier(2)
+
+        def create():
+            with Session(engine) as session:
+                barrier.wait(timeout=10)
+                flight, created = flights.create_flight_session(
+                    session, user_id, assignment_id
+                )
+                return flight.id, created
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(lambda _: create(), range(2)))
+        assert results[0][0] == results[1][0]
+        assert sorted(created for _, created in results) == [False, True]
+    finally:
+        try:
+            with Session(engine) as session:
+                session.execute(
+                    delete(FlightSession).where(
+                        FlightSession.assignment_id == assignment_id
+                    )
+                )
+                session.execute(
+                    delete(MissionAssignment).where(
+                        MissionAssignment.id == assignment_id
+                    )
+                )
+                session.execute(delete(Aircraft).where(Aircraft.id == aircraft_id))
+                session.execute(delete(Mission).where(Mission.id == mission_id))
+                session.execute(delete(Pilot).where(Pilot.id == pilot_id))
+                session.execute(delete(User).where(User.id == user_id))
+                session.execute(
+                    delete(Airport).where(Airport.identifier.in_([departure, arrival]))
+                )
+                session.commit()
+        finally:
+            engine.dispose()
 
 
 @pytest.mark.parametrize("same_mission", [True, False])
