@@ -7,8 +7,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import create_access_token, current_user, password_hash
-from app.database import get_session
-from app.models import Aircraft, Airport, Company, CompanyMembership, Pilot, User
+from app.database import get_session, is_unique_violation
+from app.models import (
+    Aircraft,
+    Airport,
+    Company,
+    CompanyMembership,
+    Mission,
+    Pilot,
+    User,
+)
 from app.schemas import (
     AddMemberRequest,
     AircraftCreate,
@@ -17,6 +25,7 @@ from app.schemas import (
     CompanyResponse,
     LoginRequest,
     MemberResponse,
+    MissionResponse,
     NameRequest,
     PilotResponse,
     RegisterRequest,
@@ -28,14 +37,6 @@ router = APIRouter()
 Db = Annotated[Session, Depends(get_session)]
 AuthenticatedUser = Annotated[User, Depends(current_user)]
 dummy_hash = password_hash.hash("not-a-real-user-password")
-
-
-def is_unique_violation(exc: IntegrityError, constraint: str) -> bool:
-    return (
-        getattr(exc.orig, "sqlstate", None) == "23505"
-        and getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
-        == constraint
-    )
 
 
 @router.post("/auth/register", response_model=UserResponse, status_code=201)
@@ -218,3 +219,8 @@ def list_aircraft(session: Db, user: AuthenticatedUser):
         )
         .order_by(Aircraft.registration)
     ).all()
+
+
+@router.get("/missions", response_model=list[MissionResponse])
+def list_missions(session: Db, user: AuthenticatedUser):
+    return session.scalars(select(Mission).order_by(Mission.reference)).all()

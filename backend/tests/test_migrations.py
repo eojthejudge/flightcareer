@@ -39,6 +39,14 @@ def test_upgrade_preserves_existing_data():
                     ),
                     {"id": user_id, "username": "existing", "password_hash": "hash"},
                 )
+            command.upgrade(config, "20261202_0003")
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "INSERT INTO airports (identifier, name, latitude, longitude) "
+                        "VALUES ('LSZB', 'Bern', 46.9, 7.5)"
+                    )
+                )
             command.upgrade(config, "head")
         with engine.connect() as connection:
             assert (
@@ -50,6 +58,12 @@ def test_upgrade_preserves_existing_data():
                     text("SELECT username FROM users WHERE id = :id"), {"id": user_id}
                 )
                 == "existing"
+            )
+            assert (
+                connection.scalar(
+                    text("SELECT name FROM airports WHERE identifier = 'LSZB'")
+                )
+                == "Bern"
             )
             assert (
                 connection.scalar(text("SELECT version_num FROM alembic_version"))

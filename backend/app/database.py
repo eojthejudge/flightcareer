@@ -2,6 +2,7 @@ import os
 
 from fastapi import Request
 from sqlalchemy import URL, create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 
@@ -23,3 +24,11 @@ def create_database_engine():
 def get_session(request: Request):
     with Session(request.app.state.engine) as session:
         yield session
+
+
+def is_unique_violation(exc: IntegrityError, constraint: str) -> bool:
+    return (
+        getattr(exc.orig, "sqlstate", None) == "23505"
+        and getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        == constraint
+    )

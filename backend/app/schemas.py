@@ -1,7 +1,15 @@
 import uuid
+from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 
 def normalize_username(value):
@@ -23,6 +31,20 @@ Identifier = Annotated[
 Registration = Annotated[
     str,
     StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9-]{0,31}$"),
+    BeforeValidator(
+        lambda value: value.strip().upper() if isinstance(value, str) else value
+    ),
+]
+MissionReference = Annotated[
+    str,
+    StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9_-]{0,63}$"),
+    BeforeValidator(
+        lambda value: value.strip().upper() if isinstance(value, str) else value
+    ),
+]
+Currency = Annotated[
+    str,
+    StringConstraints(pattern=r"^[A-Z]{3}$"),
     BeforeValidator(
         lambda value: value.strip().upper() if isinstance(value, str) else value
     ),
@@ -114,3 +136,39 @@ class AircraftResponse(BaseModel):
     owner_user_id: uuid.UUID | None
     company_id: uuid.UUID | None
     status: Literal["available", "reserved", "in_flight", "maintenance"]
+
+
+class MissionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reference: MissionReference
+    title: Name
+    kind: Literal["passenger", "cargo"]
+    departure_airport: Identifier
+    arrival_airport: Identifier
+    reward_minor_units: int = Field(gt=0, le=9_223_372_036_854_775_807)
+    currency: Currency
+    passenger_count: int | None = Field(default=None, gt=0, le=2_147_483_647)
+    cargo_kg: Decimal | None = Field(
+        default=None, gt=0, max_digits=10, decimal_places=2, allow_inf_nan=False
+    )
+
+    @model_validator(mode="after")
+    def validate_route_and_payload(self):
+        if self.departure_airport == self.arrival_airport:
+            raise ValueError("Departure and arrival airports must differ")
+        if self.kind == "passenger" and (
+            self.passenger_count is None or self.cargo_kg is not None
+        ):
+            raise ValueError("Passenger missions require only passenger_count")
+        if self.kind == "cargo" and (
+            self.cargo_kg is None or self.passenger_count is not None
+        ):
+            raise ValueError("Cargo missions require only cargo_kg")
+        return self
+
+
+class MissionResponse(MissionCreate):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID

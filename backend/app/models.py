@@ -1,6 +1,16 @@
 import uuid
+from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, Float, ForeignKey, String, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Float,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
@@ -99,3 +109,35 @@ class Aircraft(Base):
         ForeignKey("companies.id"), index=True
     )
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="available")
+
+
+class Mission(Base):
+    __tablename__ = "missions"
+    __table_args__ = (
+        CheckConstraint(
+            "departure_airport != arrival_airport", name="ck_mission_distinct_airports"
+        ),
+        CheckConstraint("reward_minor_units > 0", name="ck_mission_reward"),
+        CheckConstraint(
+            "(kind = 'passenger' AND passenger_count IS NOT NULL AND "
+            "passenger_count > 0 AND cargo_kg IS NULL) OR "
+            "(kind = 'cargo' AND cargo_kg IS NOT NULL AND cargo_kg > 0 "
+            "AND passenger_count IS NULL)",
+            name="ck_mission_payload",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    reference: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(100), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    departure_airport: Mapped[str] = mapped_column(
+        ForeignKey("airports.identifier"), nullable=False
+    )
+    arrival_airport: Mapped[str] = mapped_column(
+        ForeignKey("airports.identifier"), nullable=False
+    )
+    reward_minor_units: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    passenger_count: Mapped[int | None] = mapped_column(Integer)
+    cargo_kg: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))

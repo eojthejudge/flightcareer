@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.database import create_database_engine
+from app.database import create_database_engine, is_unique_violation
 from app.models import Airport
 from app.schemas import AirportCreate
 
@@ -38,11 +38,7 @@ def main() -> int:
                 session.commit()
             except IntegrityError as exc:
                 session.rollback()
-                if (
-                    getattr(exc.orig, "sqlstate", None) != "23505"
-                    or getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
-                    != "airports_pkey"
-                ):
+                if not is_unique_violation(exc, "airports_pkey"):
                     raise
                 print(f"Airport {airport.identifier} already exists", file=sys.stderr)
                 return 1
