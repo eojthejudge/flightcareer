@@ -29,11 +29,27 @@ def test_upgrade_preserves_existing_data():
                 connection.execute(
                     text("INSERT INTO existing_data VALUES ('preserved')")
                 )
+            command.upgrade(config, "20261202_0002")
+            user_id = uuid.uuid4()
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "INSERT INTO users (id, username, password_hash) "
+                        "VALUES (:id, :username, :password_hash)"
+                    ),
+                    {"id": user_id, "username": "existing", "password_hash": "hash"},
+                )
             command.upgrade(config, "head")
         with engine.connect() as connection:
             assert (
                 connection.scalar(text("SELECT value FROM existing_data"))
                 == "preserved"
+            )
+            assert (
+                connection.scalar(
+                    text("SELECT username FROM users WHERE id = :id"), {"id": user_id}
+                )
+                == "existing"
             )
             assert (
                 connection.scalar(text("SELECT version_num FROM alembic_version"))

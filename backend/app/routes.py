@@ -2,15 +2,18 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import create_access_token, current_user, password_hash
 from app.database import get_session
-from app.models import Company, CompanyMembership, Pilot, User
+from app.models import Aircraft, Airport, Company, CompanyMembership, Pilot, User
 from app.schemas import (
     AddMemberRequest,
+    AircraftCreate,
+    AircraftResponse,
+    AirportResponse,
     CompanyResponse,
     LoginRequest,
     MemberResponse,
@@ -167,3 +170,51 @@ def add_member(
             raise
         raise HTTPException(status_code=409, detail="User is already a member") from exc
     return MemberResponse(id=member.id, username=member.username, role="member")
+
+
+@router.get("/airports", response_model=list[AirportResponse])
+def list_airports(session: Db, user: AuthenticatedUser):
+    return session.scalars(select(Airport).order_by(Airport.identifier)).all()
+
+
+@router.post("/aircraft", response_model=AircraftResponse, status_code=201)
+def create_aircraft(body: AircraftCreate, session: Db, user: AuthenticatedUser):
+    if body.company_id is not None:
+        membership = require_membership(session, body.company_id, user.id)
+        if membership.role != "owner":
+            raise HTTPException(status_code=403, detail="Company owner required")
+    if session.get(Airport, body.airport_identifier) is None:
+        raise HTTPException(status_code=404, detail="Airport not found")
+
+    aircraft = Aircraft(
+        registration=body.registration,
+        aircraft_type=body.aircraft_type,
+        airport_identifier=body.airport_identifier,
+        company_id=body.company_id,
+        owner_user_id=user.id if body.company_id is None else None,
+    )
+    session.add(aircraft)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if not is_unique_violation(exc, "aircraft_registration_key"):
+            raise
+        raise HTTPException(
+            status_code=409, detail="Registration already exists"
+        ) from exc
+    return aircraft
+
+
+@router.get("/aircraft", response_model=list[AircraftResponse])
+def list_aircraft(session: Db, user: AuthenticatedUser):
+    company_ids = select(CompanyMembership.company_id).where(
+        CompanyMembership.user_id == user.id
+    )
+    return session.scalars(
+        select(Aircraft)
+        .where(
+            or_(Aircraft.owner_user_id == user.id, Aircraft.company_id.in_(company_ids))
+        )
+        .order_by(Aircraft.registration)
+    ).all()

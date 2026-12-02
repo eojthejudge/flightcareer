@@ -1,47 +1,13 @@
 import os
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
 
 import jwt
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session
+from sqlalchemy import select
 
 from app.database import get_session
-from app.main import app
 from app.models import User
 
-TEST_KEY = "test-signing-key-not-for-production-12345"
 PASSWORD = "a-long-test-password"
-
-
-@pytest.fixture
-def client(monkeypatch):
-    url = os.environ.get("TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("Set TEST_DATABASE_URL to a migrated PostgreSQL test database")
-    engine = create_engine(url)
-    connection = engine.connect()
-    transaction = connection.begin()
-    monkeypatch.setenv("AUTH_SECRET_KEY", TEST_KEY)
-
-    def test_session():
-        with Session(
-            bind=connection, join_transaction_mode="create_savepoint"
-        ) as session:
-            yield session
-
-    app.dependency_overrides[get_session] = test_session
-    try:
-        with patch("app.main.create_database_engine", return_value=engine):
-            with TestClient(app) as test_client:
-                yield test_client
-    finally:
-        app.dependency_overrides.clear()
-        transaction.rollback()
-        connection.close()
-        engine.dispose()
 
 
 def register(client, username):
@@ -90,7 +56,7 @@ def test_registration_login_and_token_validation(client):
             "iat": datetime.now(timezone.utc) - timedelta(hours=1),
             "exp": datetime.now(timezone.utc) - timedelta(minutes=1),
         },
-        TEST_KEY,
+        os.environ["AUTH_SECRET_KEY"],
         algorithm="HS256",
     )
     assert (

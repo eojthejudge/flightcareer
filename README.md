@@ -4,7 +4,7 @@ FlightCareer is a planned self-hosted career platform for Microsoft Flight Simul
 
 ## Status
 
-The API supports account registration and login, one pilot per user, and companies with owner-managed membership. Aircraft, missions, and the career loop are still planned. The MSFS 2024 SimConnect proof of concept has connected to a running simulator, streamed telemetry to a separate local API, and reconnected after restarting the client. Automatic reconnect after a simulator restart is implemented but not yet verified.
+The API supports account registration and login, one pilot per user, companies with owner-managed membership, and personal or company aircraft at known airports. Missions and the career loop are still planned. The MSFS 2024 SimConnect proof of concept has connected to a running simulator, streamed telemetry to a separate local API, and reconnected after restarting the client. Automatic reconnect after a simulator restart is implemented but not yet verified.
 
 The current prototype reads aircraft identity, position, altitude, groundspeed, fuel, engine state, and on-ground state once per second. Its FastAPI receiver keeps sessions in memory and has no authentication; it listens on loopback for local development only. **Do not expose it to a network or treat it as a production service.**
 
@@ -25,6 +25,14 @@ The web and API ports bind to loopback. This is a development setup, not an inte
 
 Use `/auth/register` and `/auth/login` to obtain a 30-minute bearer token for `/pilots` and `/companies`. Company creators are owners and may add existing users; ordinary members can view membership but cannot manage it. The web status page does not yet expose these features.
 
+The airport catalog starts empty. After starting Compose, an operator can add an airport:
+
+```powershell
+docker compose run --rm --no-deps api python -m app.airports LSZB "Bern Airport" 46.9141 7.4972
+```
+
+Authenticated users can list `/airports` and create or list `/aircraft`. Aircraft are personal by default; providing a `company_id` creates a company aircraft and requires the company owner role. Company members can view shared aircraft but cannot create them. Aircraft records start as available; purchases, reservations, relocation, and mission validation are not implemented. Airport bulk import is planned.
+
 For simulator telemetry setup and its separate local receiver, see [`telemetry-poc/README.md`](telemetry-poc/README.md). The prototype is not yet integrated with the new API.
 
 ## Development checks
@@ -41,7 +49,7 @@ ruff format --check .
 python -m pytest
 ```
 
-Identity integration tests require a **dedicated, migrated PostgreSQL test database**: set `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`, run `alembic upgrade head`, then set `TEST_DATABASE_URL` (a SQLAlchemy `postgresql+psycopg` URL) before running pytest. Without it, those tests are skipped. Never point tests at a production database.
+Database integration tests require a **dedicated, migrated PostgreSQL test database**: set `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`, run `alembic upgrade head`, then set `TEST_DATABASE_URL` (a SQLAlchemy `postgresql+psycopg` URL) before running pytest. Without it, those tests are skipped. Never point tests at a production database.
 
 Web (Node.js 22):
 
