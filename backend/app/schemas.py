@@ -279,6 +279,16 @@ class FlightRecordResponse(BaseModel):
     accepted_at: datetime
 
 
+class FlightReviewResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    flight_session_id: uuid.UUID
+    decision: Literal["accepted", "rejected"]
+    reviewed_by: str
+    reason: str
+    reviewed_at: datetime
+
+
 class LedgerEntryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -9,9 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import create_database_engine
+from app import flight_reviews
 from app.models import (
     Aircraft,
     FlightSession,
+    FlightReview,
     FlightSubmission,
     Mission,
     MissionAssignment,
@@ -23,6 +25,7 @@ from app.schemas import (
     AircraftResponse,
     FlightSessionResponse,
     FlightSubmissionResponse,
+    FlightReviewResponse,
     MissionResponse,
     PilotResponse,
     TelemetrySummaryResponse,
@@ -70,11 +73,56 @@ def main() -> int:
     queue.add_argument("--offset", type=nonnegative_offset, default=0)
     details = commands.add_parser("show", help="Show a submitted flight's evidence")
     details.add_argument("flight_id", type=uuid.UUID)
+    decide = commands.add_parser("decide", help="Accept or reject a flagged flight")
+    decide.add_argument("flight_id", type=uuid.UUID)
+    decide.add_argument("decision", choices=("accept", "reject"))
+    decide.add_argument("--reviewer", required=True)
+    decide.add_argument("--reason", required=True)
     args = parser.parse_args()
+
+    if args.command == "decide":
+        if not args.reviewer.strip() or len(args.reviewer.strip()) > 100:
+            parser.error("--reviewer must contain 1 to 100 characters")
+        if not args.reason.strip() or len(args.reason.strip()) > 500:
+            parser.error("--reason must contain 1 to 500 characters")
 
     engine = create_database_engine()
     try:
         with Session(engine) as session:
+            if args.command == "decide":
+                decision = "accepted" if args.decision == "accept" else "rejected"
+                try:
+                    review = flight_reviews.decide(
+                        session,
+                        args.flight_id,
+                        decision,
+                        args.reviewer.strip(),
+                        args.reason.strip(),
+                    )
+                except flight_reviews.FlightNotFound:
+                    print("Flight not found", file=sys.stderr)
+                    return 1
+                except flight_reviews.FlightNotReviewable:
+                    print("Flight is not awaiting review", file=sys.stderr)
+                    return 1
+                except flight_reviews.DecisionConflict:
+                    print(
+                        "Flight already has a different review decision",
+                        file=sys.stderr,
+                    )
+                    return 1
+                except flight_reviews.InvalidAircraftState:
+                    print("Aircraft state is invalid for this review", file=sys.stderr)
+                    return 1
+                print(
+                    json.dumps(
+                        FlightReviewResponse.model_validate(review).model_dump(
+                            mode="json"
+                        ),
+                        indent=2,
+                    )
+                )
+                return 0
             if args.command == "list":
                 rows = session.execute(
                     submitted_flights()
@@ -131,6 +179,11 @@ def main() -> int:
                         summary
                     ).model_dump(mode="json"),
                 }
+                review = session.get(FlightReview, flight.id)
+                if review is not None:
+                    output["review"] = FlightReviewResponse.model_validate(
+                        review
+                    ).model_dump(mode="json")
             print(json.dumps(output, indent=2))
             return 0
     finally:

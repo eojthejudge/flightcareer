@@ -151,6 +151,15 @@ def test_upgrade_preserves_existing_data():
                     {"id": flight_id},
                 )
             command.upgrade(config, "head")
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "INSERT INTO flight_reviews "
+                        "(flight_session_id, decision, reviewed_by, reason) "
+                        "VALUES (:id, 'rejected', 'Existing operator', 'Existing decision')"
+                    ),
+                    {"id": flight_id},
+                )
         with engine.connect() as connection:
             assert (
                 connection.scalar(text("SELECT value FROM existing_data"))
@@ -224,6 +233,18 @@ def test_upgrade_preserves_existing_data():
             assert (
                 connection.scalar(text("SELECT version_num FROM alembic_version"))
                 == ScriptDirectory.from_config(config).get_current_head()
+            )
+            review = connection.execute(
+                text(
+                    "SELECT decision, reviewed_by, reason FROM flight_reviews "
+                    "WHERE flight_session_id = :id"
+                ),
+                {"id": flight_id},
+            ).one()
+            assert tuple(review) == (
+                "rejected",
+                "Existing operator",
+                "Existing decision",
             )
     finally:
         engine.dispose()

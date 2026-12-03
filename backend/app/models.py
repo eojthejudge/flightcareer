@@ -227,6 +227,25 @@ class FlightRecord(Base):
     )
 
 
+class FlightReview(Base):
+    __tablename__ = "flight_reviews"
+    __table_args__ = (
+        CheckConstraint(
+            "decision IN ('accepted', 'rejected')", name="ck_flight_review_decision"
+        ),
+    )
+
+    flight_session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("flight_submissions.flight_session_id"), primary_key=True
+    )
+    decision: Mapped[str] = mapped_column(String(16), nullable=False)
+    reviewed_by: Mapped[str] = mapped_column(String(100), nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    reviewed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class LedgerEntry(Base):
     __tablename__ = "ledger_entries"
     __table_args__ = (

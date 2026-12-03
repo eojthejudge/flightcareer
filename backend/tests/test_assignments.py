@@ -9,13 +9,14 @@ import pytest
 from sqlalchemy import create_engine, delete, event, select
 from sqlalchemy.orm import Session
 
-from app import assignments, flights, reviews, submissions, telemetry
+from app import assignments, flight_reviews, flights, reviews, submissions, telemetry
 from app.database import get_session
 from app.models import (
     Aircraft,
     Airport,
     FlightSession,
     FlightRecord,
+    FlightReview,
     FlightSubmission,
     LedgerEntry,
     Mission,
@@ -50,6 +51,59 @@ def account(client, name):
         "/auth/login", json={"username": name, "password": password}
     ).json()["access_token"]
     return user["id"], {"Authorization": f"Bearer {token}"}
+
+
+def flagged_flight(client, username="reviewpilot", company=False):
+    _, headers = account(client, username)
+    client.post("/pilots", headers=headers, json={"name": "Review Pilot"})
+    mission_id = seed_offers(client)[0]
+    generator = client.app.dependency_overrides[get_session]()
+    try:
+        session = next(generator)
+        session.get(Mission, uuid.UUID(mission_id)).reward_minor_units = 101
+        session.commit()
+    finally:
+        generator.close()
+    company_record = None
+    plane_payload = {
+        "registration": f"HB-{username.upper()[:8]}",
+        "aircraft_type": "C172",
+        "airport_identifier": "LSZB",
+    }
+    if company:
+        company_record = client.post(
+            "/companies", headers=headers, json={"name": f"{username} Air"}
+        ).json()
+        plane_payload["company_id"] = company_record["id"]
+    plane = client.post("/aircraft", headers=headers, json=plane_payload).json()
+    assignment = client.post(
+        f"/missions/{mission_id}/accept",
+        headers=headers,
+        json={"aircraft_id": plane["id"]},
+    ).json()
+    flight = client.post(
+        f"/assignments/{assignment['id']}/flight-session", headers=headers
+    ).json()
+    samples = [
+        sample("2026-12-02T10:00:00Z", 46, 7),
+        sample("2026-12-02T10:05:00Z", 46, 7.5) | {"on_ground": False},
+        sample("2026-12-02T10:06:00Z", 46, 8),
+    ]
+    assert (
+        client.post(
+            f"/flight-sessions/{flight['id']}/telemetry",
+            headers=headers,
+            json={"version": 1, "samples": samples},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/flight-sessions/{flight['id']}/submit", headers=headers
+        ).status_code
+        == 200
+    )
+    return headers, company_record, plane, flight
 
 
 def seed_offers(client):
@@ -757,6 +811,60 @@ def test_concurrent_flight_session_creation_is_idempotent(flagged, monkeypatch, 
         evidence = json.loads(capsys.readouterr().out)
         assert evidence["user"]["id"] == str(user_id)
         assert evidence["flight"]["status"] == ("submitted" if flagged else "accepted")
+        if flagged:
+            barrier = threading.Barrier(2)
+
+            def decide_concurrently():
+                with Session(engine) as session:
+                    barrier.wait(timeout=10)
+                    review = flight_reviews.decide(
+                        session,
+                        flight_id,
+                        "accepted",
+                        "Concurrent Operator",
+                        "Concurrent review",
+                    )
+                    return review.decision, review.reviewed_by, review.reviewed_at
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                concurrent_reviews = list(
+                    executor.map(lambda _: decide_concurrently(), range(2))
+                )
+            assert concurrent_reviews[0] == concurrent_reviews[1]
+            assert (
+                run(
+                    "decide",
+                    str(flight_id),
+                    "accept",
+                    "--reviewer",
+                    "Operations",
+                    "--reason",
+                    "Reviewed test evidence",
+                )
+                == 0
+            )
+            decision = json.loads(capsys.readouterr().out)
+            assert decision["decision"] == "accepted"
+            assert decision["reviewed_by"] == "Concurrent Operator"
+            with Session(engine) as session:
+                assert session.get(FlightSession, flight_id).status == "accepted"
+                assert (
+                    len(
+                        session.scalars(
+                            select(LedgerEntry).where(
+                                LedgerEntry.flight_session_id == flight_id
+                            )
+                        ).all()
+                    )
+                    == 1
+                )
+            assert run("list") == 0
+            assert all(
+                item["flight_id"] != str(flight_id)
+                for item in json.loads(capsys.readouterr().out)
+            )
+            assert run("show", str(flight_id)) == 0
+            assert json.loads(capsys.readouterr().out)["review"] == decision
         assert run("show", str(uuid.uuid4())) == 1
         assert "not found" in capsys.readouterr().err
         with pytest.raises(SystemExit) as exc:
@@ -766,6 +874,15 @@ def test_concurrent_flight_session_creation_is_idempotent(flagged, monkeypatch, 
     finally:
         try:
             with Session(engine) as session:
+                session.execute(
+                    delete(FlightReview).where(
+                        FlightReview.flight_session_id.in_(
+                            select(FlightSession.id).where(
+                                FlightSession.assignment_id == assignment_id
+                            )
+                        )
+                    )
+                )
                 session.execute(
                     delete(LedgerEntry).where(
                         LedgerEntry.flight_session_id.in_(
@@ -930,6 +1047,80 @@ def test_company_reward_split_and_member_visibility(client, reward):
     assert (
         client.get("/aircraft", headers=owner).json()[0]["airport_identifier"] == "LSZA"
     )
+
+
+@pytest.mark.parametrize("decision", ["accepted", "rejected"])
+def test_operator_decisions_are_audited_and_idempotent(client, decision):
+    headers, company, _, flight = flagged_flight(
+        client, f"review{decision}", company=True
+    )
+    expected = decision
+    generator = client.app.dependency_overrides[get_session]()
+    try:
+        session = next(generator)
+        audit = flight_reviews.decide(
+            session,
+            uuid.UUID(flight["id"]),
+            decision,
+            "Chief Pilot",
+            "Checked telemetry evidence",
+        )
+        retry = flight_reviews.decide(
+            session,
+            uuid.UUID(flight["id"]),
+            decision,
+            "Different operator",
+            "Different retry payload",
+        )
+        assert retry is audit
+        opposite = "rejected" if decision == "accepted" else "accepted"
+        with pytest.raises(flight_reviews.DecisionConflict):
+            flight_reviews.decide(
+                session,
+                uuid.UUID(flight["id"]),
+                opposite,
+                "Chief Pilot",
+                "Conflicting outcome",
+            )
+        with pytest.raises(flight_reviews.FlightNotFound):
+            flight_reviews.decide(
+                session, uuid.uuid4(), "accepted", "Chief Pilot", "No flight"
+            )
+        assert audit.decision == decision
+        assert audit.reviewed_by == "Chief Pilot"
+        assert audit.reason == "Checked telemetry evidence"
+    finally:
+        generator.close()
+
+    assert (
+        client.get(f"/flight-sessions/{flight['id']}", headers=headers).json()["status"]
+        == expected
+    )
+    plane = client.get("/aircraft", headers=headers).json()[0]
+    assert plane["airport_identifier"] == "LSZA"
+    assert plane["status"] == "available"
+    company_ledger = client.get(
+        f"/companies/{company['id']}/ledger", headers=headers
+    ).json()
+    assert [entry["amount_minor_units"] for entry in company_ledger] == (
+        [81] if decision == "accepted" else []
+    )
+    assert [
+        entry["amount_minor_units"]
+        for entry in client.get("/ledger", headers=headers).json()
+    ] == ([20] if decision == "accepted" else [])
+    assert [
+        record["flight_session_id"]
+        for record in client.get("/flight-records", headers=headers).json()
+    ] == ([flight["id"]] if decision == "accepted" else [])
+    generator = client.app.dependency_overrides[get_session]()
+    try:
+        session = next(generator)
+        review = session.get(FlightReview, uuid.UUID(flight["id"]))
+        assert review.decision == expected
+        assert review.reviewed_by == "Chief Pilot"
+    finally:
+        generator.close()
 
 
 @pytest.mark.parametrize("same_mission", [True, False])

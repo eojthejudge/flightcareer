@@ -41,6 +41,48 @@ class InvalidAircraftState(Exception):
     pass
 
 
+def settle_flight(
+    session: Session,
+    flight: FlightSession,
+    assignment: MissionAssignment,
+    mission: Mission,
+    aircraft: Aircraft,
+) -> None:
+    if (
+        aircraft.status != "in_flight"
+        or aircraft.airport_identifier != mission.departure_airport
+    ):
+        raise InvalidAircraftState
+    session.add(FlightRecord(flight_session_id=flight.id))
+    pilot_reward = mission.reward_minor_units
+    if aircraft.company_id is not None:
+        pilot_reward = mission.reward_minor_units // 5
+        company_reward = mission.reward_minor_units - pilot_reward
+        if company_reward:
+            session.add(
+                LedgerEntry(
+                    flight_session_id=flight.id,
+                    recipient_kind="company",
+                    company_id=aircraft.company_id,
+                    amount_minor_units=company_reward,
+                    currency=mission.currency,
+                )
+            )
+    if pilot_reward:
+        session.add(
+            LedgerEntry(
+                flight_session_id=flight.id,
+                recipient_kind="pilot",
+                pilot_id=assignment.pilot_id,
+                amount_minor_units=pilot_reward,
+                currency=mission.currency,
+            )
+        )
+    aircraft.airport_identifier = mission.arrival_airport
+    aircraft.status = "available"
+    flight.status = "accepted"
+
+
 def submit(
     session: Session, user_id: uuid.UUID, flight_id: uuid.UUID
 ) -> FlightSubmission:
@@ -109,38 +151,10 @@ def submit(
             .where(Aircraft.id == assignment.aircraft_id)
             .with_for_update()
         )
-        if (
-            aircraft is None
-            or aircraft.status != "in_flight"
-            or aircraft.airport_identifier != mission.departure_airport
-            or (aircraft.company_id is None and aircraft.owner_user_id != user_id)
+        if aircraft is None or (
+            aircraft.company_id is None and aircraft.owner_user_id != user_id
         ):
             raise InvalidAircraftState
-        session.add(FlightRecord(flight_session_id=flight.id))
-        pilot_reward = mission.reward_minor_units
-        if aircraft.company_id is not None:
-            pilot_reward = mission.reward_minor_units // 5
-            session.add(
-                LedgerEntry(
-                    flight_session_id=flight.id,
-                    recipient_kind="company",
-                    company_id=aircraft.company_id,
-                    amount_minor_units=mission.reward_minor_units - pilot_reward,
-                    currency=mission.currency,
-                )
-            )
-        if pilot_reward:
-            session.add(
-                LedgerEntry(
-                    flight_session_id=flight.id,
-                    recipient_kind="pilot",
-                    pilot_id=assignment.pilot_id,
-                    amount_minor_units=pilot_reward,
-                    currency=mission.currency,
-                )
-            )
-        aircraft.airport_identifier = mission.arrival_airport
-        aircraft.status = "available"
-        flight.status = "accepted"
+        settle_flight(session, flight, assignment, mission, aircraft)
     session.commit()
     return submission
