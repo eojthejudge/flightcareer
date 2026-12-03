@@ -231,7 +231,30 @@ def test_acceptance_permissions_and_reservation(client):
     } == set(missions[1:])
     assert client.get("/assignments").status_code == 401
     assert client.get("/assignments", headers=alice).json() == []
-    assert client.get("/assignments", headers=bob).json() == [accepted.json()]
+    assignment_overview = client.get("/assignments", headers=bob).json()
+    assert len(assignment_overview) == 1
+    assert (
+        assignment_overview[0]
+        | {
+            "mission_reference": "TEST-0",
+            "title": "Test",
+            "kind": "passenger",
+            "departure_airport": "LSZB",
+            "arrival_airport": "LSZA",
+            "reward_minor_units": 100,
+            "currency": "CHF",
+            "aircraft_registration": "HB-ALP",
+            "flight_session_id": None,
+            "flight_status": None,
+        }
+        == assignment_overview[0]
+    )
+    assert {
+        key: assignment_overview[0][key]
+        for key in ("mission_id", "pilot_id", "aircraft_id")
+    } == {
+        key: accepted.json()[key] for key in ("mission_id", "pilot_id", "aircraft_id")
+    }
     assert (
         next(
             a
@@ -297,6 +320,9 @@ def test_flight_session_creation_and_ownership(client):
     assert flight["assignment_id"] == assignment["id"]
     assert flight["status"] == "created"
     assert flight["created_at"].endswith("Z")
+    overview = client.get("/assignments", headers=alice).json()[0]
+    assert overview["flight_session_id"] == flight["id"]
+    assert overview["flight_status"] == "created"
     assert client.get("/aircraft", headers=alice).json()[0]["status"] == "reserved"
     generator = client.app.dependency_overrides[get_session]()
     try:

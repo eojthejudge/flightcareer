@@ -193,6 +193,21 @@ class MissionAssignmentResponse(BaseModel):
     aircraft_id: uuid.UUID
 
 
+class AssignmentOverviewResponse(MissionAssignmentResponse):
+    mission_reference: str
+    title: str
+    kind: Literal["passenger", "cargo"]
+    departure_airport: str
+    arrival_airport: str
+    reward_minor_units: int
+    currency: str
+    aircraft_registration: str
+    flight_session_id: uuid.UUID | None
+    flight_status: (
+        Literal["created", "in_progress", "submitted", "accepted", "rejected"] | None
+    )
+
+
 class FlightSessionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

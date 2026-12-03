@@ -19,11 +19,11 @@ Copy-Item .env.example .env
 docker compose up --build --wait
 ```
 
-Open `http://127.0.0.1:3000` for the web status page and `http://127.0.0.1:8000/docs` for the API documentation. The migration service runs Alembic before the API starts. PostgreSQL data persists in the `postgres_data` volume. Use `docker compose down` to stop the stack without deleting data. Database initialization settings in `.env` apply only when the volume is first created.
+Open `http://127.0.0.1:3000` for the web career dashboard and `http://127.0.0.1:8000/docs` for the API documentation. The migration service runs Alembic before the API starts. PostgreSQL data persists in the `postgres_data` volume. Use `docker compose down` to stop the stack without deleting data. Database initialization settings in `.env` apply only when the volume is first created. Compose configures the web server to reach the API at `http://api:8000`; when running Next.js directly, set `API_BASE_URL` to the API's reachable URL (for example `http://127.0.0.1:8000`).
 
 The web and API ports bind to loopback. This is a development setup, not an internet-facing deployment: it has no HTTPS or login rate limiting. Registration is open to anyone who can reach the API. Changing `AUTH_SECRET_KEY` invalidates existing access tokens.
 
-Use `/auth/register` and `/auth/login` to obtain a 30-minute bearer token for `/pilots` and `/companies`. Company creators are owners and may add existing users; ordinary members can view membership but cannot manage it. The web status page does not yet expose these features.
+Register or sign in from the dashboard. It stores the short-lived API token in an HTTP-only cookie and provides pilot setup, personal aircraft creation, available contracts, acceptance, flight-session creation, flight records, and pilot balances. Company creators are owners and may add existing users; ordinary members can view membership but cannot manage it.
 
 The airport catalog starts empty. After starting Compose, an operator can add an airport:
 
@@ -41,7 +41,7 @@ docker compose run --rm --no-deps api python -m app.missions CHARTER-001 "Bern t
 
 The amount is in the currency's minor units (135000 = CHF 1,350.00). Cargo offers use `cargo` and `--cargo-kg` instead of `--passengers`. References must be unique. All authenticated users can list available offers through `/missions`; creation is operator-only. A user with a pilot can accept an offer via `POST /missions/{mission_id}/accept` with `{"aircraft_id": "..."}`. The aircraft must be available, at the departure airport, and personally owned or owned by a company the user belongs to. The operation reserves the aircraft and removes the offer from the available list; users can see their own assignments at `/assignments`. Cancellation is not yet implemented.
 
-The assigned pilot can create a persistent flight session with `POST /assignments/{assignment_id}/flight-session` and retrieve it with `GET /flight-sessions/{flight_id}`. Retrying creation returns the same session. A new session is in `created` state and its aircraft remains reserved; this does not start telemetry or mark the aircraft in flight.
+The assigned pilot can create a persistent flight session from the dashboard or via `POST /assignments/{assignment_id}/flight-session`, and retrieve it with `GET /flight-sessions/{flight_id}`. Retrying creation returns the same session. A new session is in `created` state and its aircraft remains reserved; this does not start telemetry or mark the aircraft in flight.
 
 The assigned pilot can upload telemetry to `POST /flight-sessions/{flight_id}/telemetry` as `{"version": 1, "samples": [...]}` (1–100 samples; see `/docs` for fields). Timestamps must include a timezone and increase strictly within and across batches. The first accepted batch moves the session to `in_progress` and the aircraft to `in_flight`. Duplicate or older samples are rejected; after an uncertain upload, retrieve `GET /flight-sessions/{flight_id}/telemetry` and resume after its latest timestamp. Only the first and latest samples, counts, and the first example of each anomaly are retained, not the full telemetry stream. Gaps over 120 seconds and position changes implying over 1,500 knots are flagged for review, not rejected or punished.
 

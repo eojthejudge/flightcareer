@@ -27,6 +27,7 @@ from app.schemas import (
     AddMemberRequest,
     AircraftCreate,
     AircraftResponse,
+    AssignmentOverviewResponse,
     AirportResponse,
     BalanceResponse,
     CompanyResponse,
@@ -280,14 +281,36 @@ def accept_mission(
         raise HTTPException(status_code=code, detail=detail) from exc
 
 
-@router.get("/assignments", response_model=list[MissionAssignmentResponse])
+@router.get("/assignments", response_model=list[AssignmentOverviewResponse])
 def list_assignments(session: Db, user: AuthenticatedUser):
-    return session.scalars(
-        select(MissionAssignment)
+    rows = session.execute(
+        select(MissionAssignment, Mission, Aircraft, FlightSession)
         .join(Pilot, MissionAssignment.pilot_id == Pilot.id)
+        .join(Mission, MissionAssignment.mission_id == Mission.id)
+        .join(Aircraft, MissionAssignment.aircraft_id == Aircraft.id)
+        .outerjoin(FlightSession, FlightSession.assignment_id == MissionAssignment.id)
         .where(Pilot.user_id == user.id)
         .order_by(MissionAssignment.id)
-    ).all()
+    )
+    return [
+        AssignmentOverviewResponse(
+            id=assignment.id,
+            mission_id=mission.id,
+            pilot_id=assignment.pilot_id,
+            aircraft_id=aircraft.id,
+            mission_reference=mission.reference,
+            title=mission.title,
+            kind=mission.kind,
+            departure_airport=mission.departure_airport,
+            arrival_airport=mission.arrival_airport,
+            reward_minor_units=mission.reward_minor_units,
+            currency=mission.currency,
+            aircraft_registration=aircraft.registration,
+            flight_session_id=flight.id if flight else None,
+            flight_status=flight.status if flight else None,
+        )
+        for assignment, mission, aircraft, flight in rows
+    ]
 
 
 @router.post(
