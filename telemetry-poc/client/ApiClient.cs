@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
@@ -10,35 +12,49 @@ namespace FlightCareer.TelemetryPoc
 {
     internal static class ApiClient
     {
-        public static async Task<CreateFlightSessionResponse> CreateSessionAsync(
+        public static async Task<string> LoginAsync(
             HttpClient client,
-            string pilotId,
-            TelemetrySample sample)
+            string username,
+            string password)
         {
-            var request = new CreateFlightSessionRequest
+            var request = new LoginRequest { Username = username, Password = password };
+            using (HttpResponseMessage response = await PostJsonAsync(client, "auth/login", request))
             {
-                PilotId = pilotId,
-                InitialTelemetry = sample
-            };
-            using (HttpResponseMessage response = await PostJsonAsync(client, "flight-sessions", request))
-            {
-                CreateFlightSessionResponse result =
-                    await ReadJsonAsync<CreateFlightSessionResponse>(response);
-                return result;
+                await EnsureSuccessAsync(response);
+                LoginResponse result = await ReadJsonAsync<LoginResponse>(response);
+                if (result == null || string.IsNullOrWhiteSpace(result.AccessToken))
+                {
+                    throw new InvalidDataException("The API returned an empty access token.");
+                }
+
+                return result.AccessToken;
             }
         }
 
         public static async Task SendTelemetryAsync(
             HttpClient client,
-            string sessionId,
+            string accessToken,
+            string flightSessionId,
             TelemetrySample sample)
         {
-            using (HttpResponseMessage response = await PostJsonAsync(
-                client,
-                "flight-sessions/" + Uri.EscapeDataString(sessionId) + "/telemetry",
-                sample))
+            var batch = new TelemetryBatch
             {
-                response.EnsureSuccessStatusCode();
+                Version = 1,
+                Samples = new[] { sample }
+            };
+            string json = Serialize(batch);
+            using (var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                "flight-sessions/" + Uri.EscapeDataString(flightSessionId) + "/telemetry"))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue(
+                    "Bearer",
+                    accessToken);
+                request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+                using (HttpResponseMessage response = await client.SendAsync(request))
+                {
+                    await EnsureSuccessAsync(response);
+                }
             }
         }
 
@@ -50,10 +66,25 @@ namespace FlightCareer.TelemetryPoc
             string json = Serialize(value);
             using (var content = new StringContent(json, Encoding.UTF8, "application/json"))
             {
-                HttpResponseMessage response = await client.PostAsync(path, content);
-                response.EnsureSuccessStatusCode();
-                return response;
+                return await client.PostAsync(path, content);
             }
+        }
+
+        private static async Task EnsureSuccessAsync(HttpResponseMessage response)
+        {
+            if (response.IsSuccessStatusCode)
+            {
+                return;
+            }
+
+            string details = await response.Content.ReadAsStringAsync();
+            throw new ApiRequestException(
+                response.StatusCode,
+                string.Format(
+                    "API returned HTTP {0} ({1}): {2}",
+                    (int)response.StatusCode,
+                    response.ReasonPhrase,
+                    details));
         }
 
         private static async Task<T> ReadJsonAsync<T>(HttpResponseMessage response)
@@ -78,20 +109,41 @@ namespace FlightCareer.TelemetryPoc
     }
 
     [DataContract]
-    internal sealed class CreateFlightSessionRequest
+    internal sealed class LoginRequest
     {
-        [DataMember(Name = "pilot_id", Order = 1)]
-        public string PilotId { get; set; }
+        [DataMember(Name = "username", Order = 1)]
+        public string Username { get; set; }
 
-        [DataMember(Name = "initial_telemetry", Order = 2)]
-        public TelemetrySample InitialTelemetry { get; set; }
+        [DataMember(Name = "password", Order = 2)]
+        public string Password { get; set; }
     }
 
     [DataContract]
-    internal sealed class CreateFlightSessionResponse
+    internal sealed class LoginResponse
     {
-        [DataMember(Name = "session_id", Order = 1)]
-        public string SessionId { get; set; }
+        [DataMember(Name = "access_token", Order = 1)]
+        public string AccessToken { get; set; }
+    }
+
+    [DataContract]
+    internal sealed class TelemetryBatch
+    {
+        [DataMember(Name = "version", Order = 1)]
+        public int Version { get; set; }
+
+        [DataMember(Name = "samples", Order = 2)]
+        public TelemetrySample[] Samples { get; set; }
+    }
+
+    internal sealed class ApiRequestException : Exception
+    {
+        public ApiRequestException(HttpStatusCode statusCode, string message)
+            : base(message)
+        {
+            StatusCode = statusCode;
+        }
+
+        public HttpStatusCode StatusCode { get; private set; }
     }
 
     [DataContract]

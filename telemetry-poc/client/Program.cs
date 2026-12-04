@@ -13,13 +13,19 @@ namespace FlightCareer.TelemetryPoc
         {
             string apiUrl = Environment.GetEnvironmentVariable("FLIGHTCAREER_API_URL")
                 ?? "http://127.0.0.1:8000/";
-            string pilotId = Environment.GetEnvironmentVariable("FLIGHTCAREER_PILOT_ID")
-                ?? "poc-pilot";
 
             if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out Uri parsedApiUrl)
                 || (parsedApiUrl.Scheme != Uri.UriSchemeHttp && parsedApiUrl.Scheme != Uri.UriSchemeHttps))
             {
                 Console.Error.WriteLine("FLIGHTCAREER_API_URL must be an absolute HTTP(S) URL.");
+                Environment.ExitCode = 1;
+                return;
+            }
+
+            if (parsedApiUrl.Scheme != Uri.UriSchemeHttps && !parsedApiUrl.IsLoopback)
+            {
+                Console.Error.WriteLine(
+                    "Use HTTPS for remote API URLs; HTTP is allowed only for loopback development.");
                 Environment.ExitCode = 1;
                 return;
             }
@@ -39,7 +45,7 @@ namespace FlightCareer.TelemetryPoc
                 Console.Error.WriteLine("Unhandled process exception: " + args.ExceptionObject);
                 Environment.ExitCode = 1;
             };
-            Application.Run(new TelemetryWindow(HttpClient, pilotId));
+            Application.Run(new TelemetryWindow(HttpClient));
         }
     }
 }

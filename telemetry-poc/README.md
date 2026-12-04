@@ -1,45 +1,37 @@
-# MSFS telemetry integration PoC
+# MSFS SimConnect telemetry client
 
-This proof of concept checks the SimConnect-to-local-API path before the career backend is built. It reads aircraft title, position, altitude, groundspeed, total fuel percentage (derived from total quantity and capacity), first-engine combustion state, and on-ground state once per second. It creates an in-memory flight session at the local API and posts subsequent telemetry samples.
+The Windows client reads aircraft title, position, altitude, groundspeed, fuel, engine state, and on-ground state from MSFS 2024 once per second. It signs in to FlightCareer and uploads telemetry to an existing flight session; it does not create assignments or sessions.
 
-## SDK choice
+## Requirements
 
-The client uses Microsoft's managed `Microsoft.FlightSimulator.SimConnect` assembly from the MSFS SDK rather than a third-party wrapper. Microsoft's [managed-client guide](https://docs.flightsimulator.com/msfs2024/flighting/programming-apis/simconnect/programming-simconnect-clients-using-managed-code/) documents that wrapper for .NET Framework 4.7 or later, requires a Windows message pump for `ReceiveMessage`, and describes how to register data structures. The PoC therefore targets .NET Framework 4.8 and copies the managed assembly and native `SimConnect.dll` from the local SDK into the build output; no SDK binaries are committed.
+- Windows with .NET Framework 4.8 and the .NET SDK.
+- MSFS 2024 running, with Developer Mode enabled.
+- The MSFS 2024 SDK installed locally.
+- The FlightCareer Compose stack running on the same PC, or a reachable HTTPS deployment.
+- An accepted assignment with a flight session created from the dashboard.
 
-## Run the API
+The client uses Microsoft's managed `Microsoft.FlightSimulator.SimConnect` assembly. Microsoft's [managed-client guide](https://docs.flightsimulator.com/msfs2024/flighting/programming-apis/simconnect/programming-simconnect-clients-using-managed-code/) documents this wrapper for .NET Framework 4.7 or later and requires a Windows message pump for `ReceiveMessage`. The project targets .NET Framework 4.8 and copies the managed assembly and native `SimConnect.dll` from the local SDK into the build output; no SDK binaries are committed.
 
-From `telemetry-poc` in PowerShell:
+## Start a career flight
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r .\api\requirements-dev.txt
-python -m uvicorn main:app --app-dir .\api --host 127.0.0.1 --port 8000
-```
-
-The API is deliberately bound to loopback and stores sessions in memory. It is a development receiver only; it has no authentication or persistence and must not be exposed to a network.
-
-Run the API tests from `telemetry-poc\api` with `python -m pytest`.
-
-## Build and run the Windows client
-
-1. Install the MSFS 2024 SDK from the simulator's Developer Mode.
-2. Set `MSFS_SDK_PATH` to the SDK root directory containing `SimConnect SDK\lib\managed\Microsoft.FlightSimulator.SimConnect.dll`.
-3. Start MSFS 2024 and the API above on the same PC.
-4. In another PowerShell window, from `telemetry-poc\client`, build and run:
+1. Start the FlightCareer stack from the repository root with `docker compose up --wait`.
+2. Sign in to the dashboard, accept an assignment, and choose **Start flight session**. Copy the session UUID shown on the assignment.
+3. Keep MSFS 2024 running, then open PowerShell and build and run the client:
 
 ```powershell
-$env:MSFS_SDK_PATH = 'C:\MSFS SDK'
+cd telemetry-poc\client
+$env:MSFS_SDK_PATH = 'I:\MSFS 2024 SDK'
 $env:FLIGHTCAREER_API_URL = 'http://127.0.0.1:8000/'
-$env:FLIGHTCAREER_PILOT_ID = 'poc-pilot'
 dotnet build .\FlightCareer.TelemetryPoc.csproj
 .\bin\Debug\net48\FlightCareer.TelemetryPoc.exe
 ```
 
-Replace `C:\MSFS SDK` with the actual SDK installation path. The client retries the SimConnect connection every three seconds, displays the latest sample, and logs API/connection errors to the console. Closing and reopening the simulator should produce a fresh API flight session.
+Replace the repository path or SDK path if yours differs. In the client window, enter the same FlightCareer username and password used by the dashboard, paste the flight session UUID, and click **Connect and start**. The client retries the SimConnect connection every three seconds if MSFS is not available yet.
 
-## Verify the API without MSFS
+The client sends one authenticated telemetry sample per second to the selected session. The first accepted sample moves the session to `in_progress`; the dashboard then shows sample progress and enables flight submission. The client keeps the access token and password in process memory only, and reauthenticates if the short-lived token expires. It does not write credentials to disk. Remote API URLs must use HTTPS; HTTP is accepted only for loopback development.
 
-With the API running, use the built-in interactive API docs at `http://127.0.0.1:8000/docs`. `GET /health` checks readiness; `POST /flight-sessions` and `POST /flight-sessions/{session_id}/telemetry` exercise the same payload contract as the client.
+The current telemetry checks are preliminary: the API trusts client-supplied observations and does not verify the simulator aircraft identity. Do not treat telemetry as tamper-proof or use this development setup for competitive or adversarial play.
 
-The simulator connection/reconnect acceptance still requires a Windows machine with MSFS 2024 and its SDK installed.
+## Development-only legacy receiver
+
+`api/` contains the original unauthenticated in-memory receiver used during the initial integration proof. The career client no longer uses it; use the FlightCareer Compose API described above.

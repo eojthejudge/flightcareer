@@ -4,9 +4,9 @@ FlightCareer is a planned self-hosted career platform for Microsoft Flight Simul
 
 ## Status
 
-The API supports account registration and login, pilots, companies, aircraft, mission offers, flight sessions, telemetry, and automatic settlement of unflagged flights. Flagged flights await review. The MSFS 2024 SimConnect proof of concept has connected to a running simulator, streamed telemetry to a separate local API, and reconnected after restarting the client. Automatic reconnect after a simulator restart is implemented but not yet verified.
+The API supports account registration and login, pilots, companies, aircraft, mission offers, flight sessions, telemetry, and automatic settlement of unflagged flights. Flagged flights await review. The Windows SimConnect client now signs in to the career API and streams telemetry to a flight session created from the dashboard. End-to-end testing against MSFS 2024, including reconnect after a simulator restart, remains to be verified.
 
-The current prototype reads aircraft identity, position, altitude, groundspeed, fuel, engine state, and on-ground state once per second. Its FastAPI receiver keeps sessions in memory and has no authentication; it listens on loopback for local development only. **Do not expose it to a network or treat it as a production service.**
+The client reads aircraft identity, position, altitude, groundspeed, fuel, engine state, and on-ground state once per second. The local Compose stack is intended for development and binds its web and API ports to loopback; **do not expose it to a network or treat it as a production service.**
 
 ## Quick start
 
@@ -41,7 +41,7 @@ docker compose run --rm --no-deps api python -m app.missions CHARTER-001 "Bern t
 
 The amount is in the currency's minor units (135000 = CHF 1,350.00). Cargo offers use `cargo` and `--cargo-kg` instead of `--passengers`. References must be unique. All authenticated users can list available offers through `/missions`; creation is operator-only. A user with a pilot can accept an offer via `POST /missions/{mission_id}/accept` with `{"aircraft_id": "..."}`. The aircraft must be available, at the departure airport, and personally owned or owned by a company the user belongs to. The operation reserves the aircraft and removes the offer from the available list; users can see their own assignments at `/assignments`. Cancellation is not yet implemented.
 
-The assigned pilot can create a persistent flight session from the dashboard or via `POST /assignments/{assignment_id}/flight-session`, and retrieve it with `GET /flight-sessions/{flight_id}`. Retrying creation returns the same session. A new session is in `created` state and its aircraft remains reserved; this does not start telemetry or mark the aircraft in flight.
+The assigned pilot can create a persistent flight session from the dashboard or via `POST /assignments/{assignment_id}/flight-session`, and retrieve it with `GET /flight-sessions/{flight_id}`. Retrying creation returns the same session. A new session is in `created` state and its aircraft remains reserved; this does not start telemetry or mark the aircraft in flight. The dashboard shows telemetry sample progress and can submit an in-progress flight; the separate SimConnect client remains responsible for capture and upload.
 
 The assigned pilot can upload telemetry to `POST /flight-sessions/{flight_id}/telemetry` as `{"version": 1, "samples": [...]}` (1–100 samples; see `/docs` for fields). Timestamps must include a timezone and increase strictly within and across batches. The first accepted batch moves the session to `in_progress` and the aircraft to `in_flight`. Duplicate or older samples are rejected; after an uncertain upload, retrieve `GET /flight-sessions/{flight_id}/telemetry` and resume after its latest timestamp. Only the first and latest samples, counts, and the first example of each anomaly are retained, not the full telemetry stream. Gaps over 120 seconds and position changes implying over 1,500 knots are flagged for review, not rejected or punished.
 
@@ -60,7 +60,7 @@ docker compose run --rm --no-deps api python -m app.reviews decide <flight-id> r
 
 Accepting settles the reward and releases the aircraft at the arrival airport. Rejecting pays nothing and also releases the aircraft there. A repeated identical decision is idempotent; a conflicting decision is refused. `list` accepts `--limit` and `--offset` for pagination. These commands require trusted deployment shell access; operator identities are audit labels, not authenticated accounts.
 
-For simulator telemetry setup and its separate local receiver, see [`telemetry-poc/README.md`](telemetry-poc/README.md). The prototype is not yet integrated with the new API.
+For SimConnect client setup and instructions for attaching it to a dashboard flight session, see [`telemetry-poc/README.md`](telemetry-poc/README.md).
 
 ## Development checks
 

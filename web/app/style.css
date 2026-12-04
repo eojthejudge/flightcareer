@@ -408,6 +408,13 @@ label {
   margin-top: 0;
 }
 
+.assignment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
 .narrow {
   margin: 2rem auto;
   max-width: 34rem;
@@ -463,5 +470,9 @@ label {
   .assignment-card {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .assignment-actions {
+    justify-content: flex-start;
   }
 }

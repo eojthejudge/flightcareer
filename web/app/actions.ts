@@ -172,3 +172,15 @@ export async function startFlight(data: FormData): Promise<void> {
   }
   redirectWith("notice", `Flight session ready: ${body.id}`);
 }
+
+export async function submitFlight(data: FormData): Promise<void> {
+  const flightId = formString(data, "flight_id");
+  const response = await request(
+    `/flight-sessions/${encodeURIComponent(flightId)}/submit`,
+    { method: "POST" },
+  );
+  if (!response.ok) {
+    redirectWith("error", await apiError(response));
+  }
+  redirectWith("notice", "Flight submitted for completion.");
+}

@@ -7,6 +7,7 @@ import {
   signIn,
   signOut,
   startFlight,
+  submitFlight,
 } from "./actions";
 import { apiIsHealthy } from "../lib/health";
 
@@ -48,6 +49,13 @@ type Assignment = {
   flight_session_id: string | null;
   flight_status: string | null;
 };
+type TelemetrySummary = {
+  sample_count: number;
+  latest_sample: {
+    timestamp: string;
+    on_ground: boolean;
+  };
+};
 type FlightRecord = { flight_session_id: string };
 type Balance = { currency: string; amount_minor_units: number };
 type SearchParams = {
@@ -64,6 +72,27 @@ async function apiGet<T>(path: string, token: string): Promise<T> {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
+  if (!response.ok) {
+    throw new Error(`API request ${path} failed (${response.status})`);
+  }
+  return response.json() as Promise<T>;
+}
+
+async function apiGetOptional<T>(
+  path: string,
+  token: string,
+): Promise<T | null> {
+  const baseUrl = process.env.API_BASE_URL;
+  if (!baseUrl) {
+    throw new Error("API_BASE_URL is not configured");
+  }
+  const response = await fetch(new URL(path, baseUrl), {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  if (response.status === 404) {
+    return null;
+  }
   if (!response.ok) {
     throw new Error(`API request ${path} failed (${response.status})`);
   }
@@ -187,6 +216,23 @@ async function CareerDashboard({ token }: { token: string }) {
     (assignment) =>
       assignment.flight_status !== "accepted" &&
       assignment.flight_status !== "rejected",
+  );
+  const telemetrySummaries = await Promise.all(
+    activeAssignments.map(async (assignment) => {
+      if (!assignment.flight_session_id) {
+        return null;
+      }
+      return apiGetOptional<TelemetrySummary>(
+        `/flight-sessions/${encodeURIComponent(assignment.flight_session_id)}/telemetry`,
+        token,
+      );
+    }),
+  );
+  const assignmentTelemetry = new Map(
+    activeAssignments.map((assignment, index) => [
+      assignment.id,
+      telemetrySummaries[index],
+    ]),
   );
 
   return (
@@ -346,45 +392,95 @@ async function CareerDashboard({ token }: { token: string }) {
                   </p>
                 ) : (
                   <div className="assignment-list">
-                    {activeAssignments.map((assignment) => (
-                      <article className="assignment-card" key={assignment.id}>
-                        <div>
-                          <span className="eyebrow">
-                            {assignment.mission_reference}
-                          </span>
-                          <h3>{assignment.title}</h3>
-                          <p className="route">
-                            {assignment.departure_airport} →{" "}
-                            {assignment.arrival_airport}
-                          </p>
-                          <p className="hint">
-                            {assignment.aircraft_registration} ·{" "}
-                            {formatMoney(
-                              assignment.reward_minor_units,
-                              assignment.currency,
-                            )}
-                          </p>
-                          {assignment.flight_session_id && (
-                            <p className="hint">
-                              Session {assignment.flight_session_id} ·{" "}
-                              {assignment.flight_status?.replace("_", " ")}
+                    {activeAssignments.map((assignment) => {
+                      const telemetry = assignmentTelemetry.get(assignment.id);
+                      return (
+                        <article
+                          className="assignment-card"
+                          key={assignment.id}
+                        >
+                          <div>
+                            <span className="eyebrow">
+                              {assignment.mission_reference}
+                            </span>
+                            <h3>{assignment.title}</h3>
+                            <p className="route">
+                              {assignment.departure_airport} →{" "}
+                              {assignment.arrival_airport}
                             </p>
-                          )}
-                        </div>
-                        <form action={startFlight}>
-                          <input
-                            type="hidden"
-                            name="assignment_id"
-                            value={assignment.id}
-                          />
-                          <button type="submit">
-                            {assignment.flight_session_id
-                              ? "Resume flight session"
-                              : "Start flight session"}
-                          </button>
-                        </form>
-                      </article>
-                    ))}
+                            <p className="hint">
+                              {assignment.aircraft_registration} ·{" "}
+                              {formatMoney(
+                                assignment.reward_minor_units,
+                                assignment.currency,
+                              )}
+                            </p>
+                            {assignment.flight_session_id && (
+                              <p className="hint">
+                                Session {assignment.flight_session_id} ·{" "}
+                                {assignment.flight_status?.replace("_", " ")}
+                              </p>
+                            )}
+                            {assignment.flight_session_id &&
+                              assignment.flight_status === "in_progress" &&
+                              (telemetry ? (
+                                <p className="hint">
+                                  {telemetry.sample_count} telemetry samples ·
+                                  latest{" "}
+                                  {new Date(
+                                    telemetry.latest_sample.timestamp,
+                                  ).toLocaleString()}{" "}
+                                  ·{" "}
+                                  {telemetry.latest_sample.on_ground
+                                    ? "on ground"
+                                    : "airborne"}
+                                </p>
+                              ) : (
+                                <p className="hint">
+                                  No telemetry has been received yet.
+                                </p>
+                              ))}
+                            {assignment.flight_status === "submitted" && (
+                              <p className="hint">
+                                Submitted and awaiting operator review.
+                              </p>
+                            )}
+                          </div>
+                          <div className="assignment-actions">
+                            {assignment.flight_status !== "submitted" && (
+                              <form action={startFlight}>
+                                <input
+                                  type="hidden"
+                                  name="assignment_id"
+                                  value={assignment.id}
+                                />
+                                <button type="submit">
+                                  {assignment.flight_session_id
+                                    ? "Resume flight session"
+                                    : "Start flight session"}
+                                </button>
+                              </form>
+                            )}
+                            {assignment.flight_session_id &&
+                              assignment.flight_status === "in_progress" && (
+                                <form action={submitFlight}>
+                                  <input
+                                    type="hidden"
+                                    name="flight_id"
+                                    value={assignment.flight_session_id}
+                                  />
+                                  <button
+                                    className="button-secondary"
+                                    type="submit"
+                                  >
+                                    Submit flight
+                                  </button>
+                                </form>
+                              )}
+                          </div>
+                        </article>
+                      );
+                    })}
                   </div>
                 )}
               </section>
@@ -461,8 +557,9 @@ async function CareerDashboard({ token }: { token: string }) {
             </aside>
           </section>
           <p className="footnote">
-            Flight sessions are created here. The SimConnect telemetry client
-            and operator flight review are separate tools.
+            Flight sessions and submission are managed here. Telemetry capture
+            uses the separate SimConnect client; flagged flights still require
+            operator review.
           </p>
         </>
       )}
