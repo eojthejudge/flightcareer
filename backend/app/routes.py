@@ -27,6 +27,7 @@ from app.schemas import (
     AddMemberRequest,
     AircraftCreate,
     AircraftPayloadStationsUpdate,
+    AircraftPerformanceUpdate,
     AircraftResponse,
     AssignmentOverviewResponse,
     AirportResponse,
@@ -271,6 +272,32 @@ def update_aircraft_payload_stations(
     return aircraft
 
 
+@router.put("/aircraft/{aircraft_id}/performance", response_model=AircraftResponse)
+def update_aircraft_performance(
+    aircraft_id: uuid.UUID,
+    body: AircraftPerformanceUpdate,
+    session: Db,
+    user: AuthenticatedUser,
+):
+    aircraft = session.scalar(
+        select(Aircraft).where(Aircraft.id == aircraft_id).with_for_update()
+    )
+    if aircraft is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+    if aircraft.company_id is not None:
+        membership = require_membership(session, aircraft.company_id, user.id)
+        if membership.role != "owner":
+            raise HTTPException(status_code=403, detail="Company owner required")
+    elif aircraft.owner_user_id != user.id:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+    if aircraft.status != "available":
+        raise HTTPException(status_code=409, detail="Aircraft must be available")
+    for key, value in body.model_dump().items():
+        setattr(aircraft, key, value)
+    session.commit()
+    return aircraft
+
+
 @router.get("/missions", response_model=list[MissionResponse])
 def list_missions(session: Db, user: AuthenticatedUser):
     return session.scalars(
@@ -304,6 +331,10 @@ def accept_mission(
         assignments.AircraftWrongLocation: (
             409,
             "Aircraft is not at the departure airport",
+        ),
+        assignments.AircraftUnsuitable: (
+            409,
+            "Aircraft profile, payload, range, or runway requirements do not meet the generated mission",
         ),
     }
     try:

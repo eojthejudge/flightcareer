@@ -4,6 +4,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Aircraft, CompanyMembership, Mission, MissionAssignment, Pilot
+from app.mission_generator import aircraft_suitable
 
 
 class AssignmentError(Exception):
@@ -31,6 +32,10 @@ class AircraftUnavailable(AssignmentError):
 
 
 class AircraftWrongLocation(AssignmentError):
+    pass
+
+
+class AircraftUnsuitable(AssignmentError):
     pass
 
 
@@ -70,6 +75,8 @@ def accept_mission(
         raise AircraftUnavailable
     if aircraft.airport_identifier != mission.departure_airport:
         raise AircraftWrongLocation
+    if mission.generated and not aircraft_suitable(session, aircraft, mission):
+        raise AircraftUnsuitable
 
     aircraft.status = "reserved"
     assignment = MissionAssignment(

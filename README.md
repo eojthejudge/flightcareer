@@ -31,7 +31,16 @@ The airport catalog starts empty. After starting Compose, an operator can add an
 docker compose run --rm --no-deps api python -m app.airports LSZB "Bern Airport" 46.9141 7.4972
 ```
 
-Authenticated users can list `/airports` and create or list `/aircraft`. Aircraft are personal by default; providing a `company_id` creates a company aircraft and requires the company owner role. Company members can view and reserve shared aircraft but cannot create them. Aircraft records start as available; purchases and relocation are not implemented. Configure each aircraft's passenger-seat and cargo-hold station indexes in the dashboard while it is available or reserved, before the flight starts. Use 1-based MSFS payload station numbers; passenger mappings should omit the pilot and crew stations. Airport bulk import is planned.
+Authenticated users can list `/airports` and create or list `/aircraft`. Aircraft are personal by default; providing a `company_id` creates a company aircraft and requires the company owner role. Company members can view and reserve shared aircraft but cannot create them. Aircraft records start as available; purchases and relocation are not implemented. Configure each aircraft's passenger-seat and cargo-hold station indexes in the dashboard while it is available or reserved, before the flight starts. Use 1-based MSFS payload station numbers; passenger mappings should omit the pilot and crew stations.
+
+To import the bundled Swiss [OurAirports](https://ourairports.com/data/) public-domain snapshot:
+
+```powershell
+docker compose up --build --wait
+docker compose run --rm --no-deps api python -m app.airport_import
+```
+
+The import updates the name, coordinates, and longest open runway for matching identifiers, including manually added airports. It leaves airports absent from the snapshot alone. Review and back up your data before importing: changing coordinates affects preflight and arrival checks. Repeating the import does not duplicate airports. Invalid rows are reported to stderr and valid rows are committed; the command exits nonzero if any rows were invalid. Supply `--airports` and `--runways` paths to import other OurAirports CSV files available inside the container. See `backend\data\ourairports\README.md` for snapshot provenance.
 
 After adding both airports, an operator can create an offer:
 
@@ -40,6 +49,14 @@ docker compose run --rm --no-deps api python -m app.missions CHARTER-001 "Bern t
 ```
 
 The amount is in the currency's minor units (135000 = CHF 1,350.00). Cargo offers use `cargo` and `--cargo-kg` instead of `--passengers`. References must be unique. All authenticated users can list available offers through `/missions`; creation is operator-only. A user with a pilot can accept an offer via `POST /missions/{mission_id}/accept` with `{"aircraft_id": "..."}`. The aircraft must be available, at the departure airport, and personally owned or owned by a company the user belongs to. The operation reserves the aircraft and removes the offer from the available list; users can see their own assignments at `/assignments`. Cancellation is not yet implemented.
+
+To generate offers, first configure an available aircraft's passenger and cargo capacities, minimum runway length in feet, and range in nautical miles on the dashboard. These are operator-entered estimates, not certified aircraft performance data. Then, for example:
+
+```powershell
+docker compose run --rm --no-deps api python -m app.mission_generator N123FC cargo --cargo-kg 100 --currency CHF --base-reward 10000 --reward-per-nm 500 --limit 10
+```
+
+This creates up to 10 offers from that aircraft's recorded airport, ordered by destination identifier. Use `passenger --passengers 2` instead of `cargo --cargo-kg 100` for passenger offers. The fixed payload is the demand input; reward is the base amount plus the great-circle distance in nautical miles times the per-mile rate, rounded to the nearest minor currency unit. The same inputs produce the same references and rerunning skips existing offers. Generated offers require a complete aircraft profile and sufficient capacity, range, and known open-runway length at both ends; these checks run again when accepting an offer. Manual offers retain their existing behavior. Runway surfaces, obstacles, weather, fuel reserves, actual takeoff/landing performance, and airport availability in MSFS are not checked; verify them separately.
 
 The assigned pilot can create a persistent flight session from the dashboard or via `POST /assignments/{assignment_id}/flight-session`, and retrieve it with `GET /flight-sessions/{flight_id}`. Retrying creation returns the same session. A new session is in `created` state and its aircraft remains reserved. The first telemetry sample starts the flight only if it is current (within 30 seconds), reports the assigned aircraft registration, shows the aircraft on the ground, and places it within 3 nautical miles of the departure airport. Invalid preflight samples are rejected without starting the session; the SimConnect client waits and retries with the next sample. The dashboard shows telemetry sample progress and can submit an in-progress flight.
 

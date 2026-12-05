@@ -121,6 +121,8 @@ class AirportCreate(BaseModel):
 class AirportResponse(AirportCreate):
     model_config = ConfigDict(from_attributes=True)
 
+    longest_runway_ft: int | None
+
 
 class AircraftCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -153,7 +155,22 @@ class AircraftResponse(BaseModel):
     company_id: uuid.UUID | None
     passenger_station_indexes: list[int]
     cargo_station_indexes: list[int]
+    passenger_capacity: int | None
+    cargo_capacity_kg: Decimal | None
+    minimum_runway_ft: int | None
+    range_nm: int | None
     status: Literal["available", "reserved", "in_flight", "maintenance"]
+
+
+class AircraftPerformanceUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    passenger_capacity: StrictInt = Field(ge=0, le=10000)
+    cargo_capacity_kg: Decimal = Field(
+        ge=0, max_digits=10, decimal_places=2, allow_inf_nan=False
+    )
+    minimum_runway_ft: StrictInt = Field(gt=0, le=100000)
+    range_nm: StrictInt = Field(gt=0, le=100000)
 
 
 class AircraftPayloadStationsUpdate(BaseModel):
@@ -216,6 +233,7 @@ class MissionResponse(MissionCreate):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    generated: bool
 
 
 class MissionAcceptRequest(BaseModel):

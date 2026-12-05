@@ -79,12 +79,17 @@ class Airport(Base):
         CheckConstraint(
             "longitude >= -180 AND longitude <= 180", name="ck_airport_longitude"
         ),
+        CheckConstraint(
+            "longest_runway_ft IS NULL OR longest_runway_ft > 0",
+            name="ck_airport_longest_runway",
+        ),
     )
 
     identifier: Mapped[str] = mapped_column(String(16), primary_key=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     latitude: Mapped[float] = mapped_column(Float, nullable=False)
     longitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longest_runway_ft: Mapped[int | None] = mapped_column(Integer)
 
 
 class Aircraft(Base):
@@ -98,6 +103,15 @@ class Aircraft(Base):
         CheckConstraint(
             "status IN ('available', 'reserved', 'in_flight', 'maintenance')",
             name="ck_aircraft_status",
+        ),
+        CheckConstraint(
+            "(passenger_capacity IS NULL AND cargo_capacity_kg IS NULL AND "
+            "minimum_runway_ft IS NULL AND range_nm IS NULL) OR "
+            "(passenger_capacity IS NOT NULL AND passenger_capacity >= 0 AND "
+            "cargo_capacity_kg IS NOT NULL AND cargo_capacity_kg >= 0 AND "
+            "minimum_runway_ft IS NOT NULL AND minimum_runway_ft > 0 AND "
+            "range_nm IS NOT NULL AND range_nm > 0)",
+            name="ck_aircraft_performance_profile",
         ),
     )
 
@@ -119,6 +133,10 @@ class Aircraft(Base):
     cargo_station_indexes: Mapped[list[int]] = mapped_column(
         JSON, nullable=False, default=list
     )
+    passenger_capacity: Mapped[int | None] = mapped_column(Integer)
+    cargo_capacity_kg: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    minimum_runway_ft: Mapped[int | None] = mapped_column(Integer)
+    range_nm: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="available")
 
 
@@ -152,6 +170,9 @@ class Mission(Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     passenger_count: Mapped[int | None] = mapped_column(Integer)
     cargo_kg: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    generated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
 
 class MissionAssignment(Base):

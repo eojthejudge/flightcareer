@@ -1,0 +1,134 @@
+id,ident,type,name,latitude_deg,longitude_deg,elevation_ft,continent,iso_country,iso_region,municipality,scheduled_service,icao_code,iata_code,gps_code,local_code,home_link,wikipedia_link,keywords
+43117,CH-0001,heliport,San Vittore Heliport,46.232196,9.089497,,EU,CH,CH-GR,San Vittore,no,,,LSXV,,,https://de.wikipedia.org/wiki/Milit%C3%A4rflugplatz_San_Vittore,
+316432,CH-0002,small_airport,Croix de Coeur Altiport,46.123348,7.234131,7087,EU,CH,CH-VS,Riddes,no,LSYQ,,,,,,"Altiport de Croix de Coeur, Altiport de Verbier"
+319833,CH-0003,small_airport,Altisurface du Glacier de Prasfleuri,46.064289,7.354317,,EU,CH,CH-VS,,no,,,,,,,Prasfleuri
+320391,CH-0004,small_airport,Altiport du Glacier de Tsanfleuron,46.320653,7.23288,,EU,CH,CH-VS,Savièse,no,LSYZ,,,,,,"Tsanfleuron, Diablerets"
+324870,CH-0005,heliport,Helipad Klinik Gut (St. Moritz),46.4965,9.83847,,EU,CH,CH-GR,Sankt Moritz,no,,,,,,,
+324871,CH-0006,heliport,Helipad Station Corvatsch,46.417572,9.820629,10837,EU,CH,CH-GR,Sanedan,no,,,,,,,
+324872,CH-0007,closed,Ulrichen Air Base,46.50193,8.299415,4409,EU,CH,CH-VS,Obergoms,no,,,,,,,LSMC
+355531,CH-0008,heliport,REGA basis Erstfeld,46.83416,8.63832,,EU,CH,CH-UR,,no,,,,,,,
+513824,CH-0009,heliport,Walenstadt Hospital Heliport,47.12088,9.31007,1414,EU,CH,CH-GR,Walenstadt,no,,,,,,,
+513825,CH-0010,heliport,Biäsche Heliport,47.128198,9.095089,1395,EU,CH,CH-GL,Weesen,no,,,,,,,
+513826,CH-0011,heliport,Zürich Triemli City Hospital Heliport,47.366516,8.497469,,EU,CH,CH-ZH,Zürich,no,,,,,,,
+513827,CH-0012,heliport,Limmattal Hospital Heliport,47.393567,8.431755,,EU,CH,CH-ZH,Schlieren,no,,,,,,,
+513828,CH-0013,heliport,Zürich Waid City Hospital Heliport,47.398104,8.521438,1594,EU,CH,CH-ZH,Zürich,no,,,,,,,
+513829,CH-0014,heliport,Zurich Children's Hospital Heliport,47.372022,8.55716,,EU,CH,CH-ZH,Zürich,no,,,,,,,
+513830,CH-0015,heliport,University Hospital of Zurich Heliport,47.376917,8.551108,,EU,CH,CH-ZH,Zürich,no,,,,,,,
+513831,CH-0016,heliport,Bülach Hospital Heliport,47.521867,8.533201,,EU,CH,CH-ZH,Bülach,no,,,,,,,
+514006,CH-0017,heliport,Grabs Hospital Heliport,47.17422,9.4488,1548,EU,CH,CH-SG,Grabs,no,,,,,,,
+514017,CH-0018,heliport,Grisons Cantonal Hospital Heliport,46.864183,9.538922,2052,EU,CH,CH-GR,Chur,no,,,LSHC,LSHC,,,
+514018,CH-0019,closed,Chur Rossboden Heliport,46.84945,9.50284,1850,EU,CH,CH-GR,Chur,no,,,,,,,LSMC
+514019,CH-0020,heliport,Fideris Emergency Heliport,46.92391,9.72708,2418,EU,CH,CH-GR,Jenaz,no,,,,,,,
+514020,CH-0021,heliport,Davos Hospital Heliport,46.78764,9.81413,,EU,CH,CH-GR,Davos,no,,,,,,,
+514409,CH-0022,heliport,Tiefenau Hospital Heliport,46.97611,7.45394,1742,EU,CH,CH-BE,Bern,no,,,,,,,
+514412,CH-0023,heliport,Basel-Landschaft Cantonal Hospital Bruderholz Heliport,47.52771,7.58143,,EU,CH,CH-BL,Bruderholz,no,,,,,,,
+514413,CH-0024,heliport,Messe Basel Emergency Heliport,47.56359,7.60154,,EU,CH,CH-BS,Basel,no,,,,,,,
+514414,CH-0025,heliport,Herisau Hospital Heliport,47.38765,9.28314,2562,EU,CH,CH-AR,Herisau,no,,,,,,,
+514417,CH-0026,heliport,Appenzell Cantonal Health Center Heliport,47.33454,9.41593,2616,EU,CH,CH-AI,Appenzell,no,,,,,,,Kantonales Gesundheitszentrum Appenzell
+514418,CH-0027,heliport,Sankt Gallen Cantonal Hospital Heliport,47.43077,9.38689,,EU,CH,CH-SG,Sankt Gallen,no,,,,,,,
+514421,CH-0028,heliport,See-Spital Horgen Heliport,47.26296,8.59025,,EU,CH,CH-ZH,Horgen,no,,,,,,,
+514441,CH-0029,heliport,Uster Hospital Heliport,47.3535,8.72424,,EU,CH,CH-ZH,Uster,no,,,,,,,
+514480,CH-0030,heliport,AMEOS Hospital Einsiedeln Heliport,47.13094,8.740359,2930,EU,CH,CH-SZ,Einsiedeln,no,,,,,,,Hubschrauberlandeplatz AMEOS Spital Einsiedeln
+514482,CH-0031,heliport,Zug Cantonal Hospital Heliport,47.1941,8.51831,,EU,CH,CH-ZG,Baar,no,,,,,,,Hubschrauberlandeplatz Zuger Kantonsspital
+514484,CH-0032,heliport,Baden Cantonal Hospital Heliport,47.45567,8.27856,,EU,CH,CH-AG,Baden,no,,,,,,,
+514566,CH-0033,heliport,Winterthur Cantonal Hospital Heliport,47.50733,8.72845,,EU,CH,CH-ZH,Winterthur,no,,,,,,,Hubschrauberlandeplatz Kantonsspital Winterthur
+514580,CH-0034,heliport,Grosser Mythen Helipad,47.02987,8.68912,6178,EU,CH,CH-SZ,Schwyz,no,,,,,,,
+514660,CH-0035,heliport,Jura Hospital Delémont Heliport,47.36894,7.34014,1511,EU,CH,CH-JU,Delémont,no,,,,,,,
+514706,CH-0036,closed,Hagenbuch Airport,47.51852,8.87139,1860,EU,CH,CH-ZH,Hagenbuch,no,,,,,,,Flugplatz Hagenbuch
+514750,CH-0037,heliport,Münsterlingen Hospital Heliport,47.63033,9.23818,1355,EU,CH,CH-TG,Münsterlingen,no,,,,,,,
+514777,CH-0038,heliport,Jura Hospital Porrentruy Heliport,47.4191,7.05694,1663,EU,CH,CH-JU,Porrentruy,no,,,,,,,
+534594,CH-0039,heliport,Schaffhausen Cantonal Hospital Heliport,47.71184,8.63542,,EU,CH,CH-SH,Schaffhausen,no,,,,,,,
+534870,CH-0040,closed,Frutigen Airfield,46.58857,7.65564,2552,EU,CH,CH-BE,Frutigen,no,,,,,,,
+575543,CH-0041,closed,Basel-Sternenfeld Airport,47.55649,7.62869,890,EU,CH,CH-BL,Birsfelden,no,,,,,,,
+29501,CH-0042,closed,Interlaken Air Base,46.676601,7.87908,1893,EU,CH,CH-BE,Interlaken,no,,,,,,https://en.wikipedia.org/wiki/Interlaken_Air_Base,"LSMI, ZIN"
+29502,CH-0043,closed,Turtmann Air Base,46.304339,7.712708,,EU,CH,CH-VS,Turtmann,no,,,,,,,LSMJ
+29509,CH-0044,closed,Hasenstrick Airfield,47.279999,8.88194,2487,EU,CH,CH-ZH,Dürnten,no,,,,,http://www.hasenstrick.ch/,,"LSPK, Flugplatz Hasenstrick"
+29532,CH-0045,closed,Porrentruy Airfield,47.410599,7.05167,1427,EU,CH,CH-JU,Porrentruy,no,,,,,,,LSZY
+30389,CH-0046,closed,San Vittore Airport,46.2342,9.09417,869,EU,CH,CH-GR,San Vittore,no,,,,,,,LSXV
+30614,CH-0047,closed,Ascona Airport,46.157799,8.78194,655,EU,CH,CH-TI,Ascona,no,,,,,,,"ACO, LSZD"
+43115,CH-0048,closed,Würenlingen Heliport,47.5162,8.2379,1152,EU,CH,CH-AG,Würenlingen,no,,,,,,,LSXW
+43112,LSER,heliport,Raron Heliport,46.301595,7.832923,,EU,CH,CH-VS,Raron,no,LSER,,LSER,,,,
+43111,LSEZ,heliport,Zermatt  Heliport,46.02932,7.753366,5300,EU,CH,CH-VS,Zermatt,no,LSEZ,,LSEZ,,,,
+29494,LSGB,small_airport,Bex Airfield,46.258301,6.98639,1312,EU,CH,CH-VD,Bex,no,LSGB,,LSGB,,https://www.aerobex.ch/,https://de.wikipedia.org/wiki/Flugplatz_Bex,Aérodrome de Bex
+4489,LSGC,medium_airport,Les Eplatures Airport,47.083900451699996,6.792840003970001,3368,EU,CH,CH-NE,La Chaux-de-Fonds,no,LSGC,,LSGC,,http://www.leseplaturesairport.ch,https://en.wikipedia.org/wiki/Les_Eplatures_Airport,
+29495,LSGE,small_airport,Ecuvillens Airfield,46.755279,7.075746,2293,EU,CH,CH-FR,Ecuvillens,no,LSGE,,LSGE,,http://www.aerodrome-ecuvillens.ch/,https://fr.wikipedia.org/wiki/A%C3%A9rodrome_de_Fribourg-Ecuvillens,
+4490,LSGG,large_airport,Geneva International Airport,46.238098,6.10895,1411,EU,CH,CH-GE,Geneva,yes,LSGG,GVA,LSGG,,https://www.gva.ch/,https://en.wikipedia.org/wiki/Geneva_Airport,Cointrin Airport
+4491,LSGK,small_airport,Saanen Airfield,46.486525,7.248359,3307,EU,CH,CH-BE,Saanen,no,LSGK,,LSGK,,http://www.air-sarina.ch,https://fr.wikipedia.org/wiki/A%C3%A9rodrome_de_Saanen,
+29496,LSGL,small_airport,Lausanne la Blécherette Airport,46.54509,6.616629,2041,EU,CH,CH-VD,Lausanne,no,LSGL,,LSGL,,http://www.lausanne-airport.ch,https://en.wikipedia.org/wiki/Lausanne_Airfield,
+29497,LSGN,small_airport,Neuchâtel Airfield,46.957371,6.864574,1427,EU,CH,CH-NE,Boudry,no,LSGN,,LSGN,,http://www.neuchatel-airport.ch,https://en.wikipedia.org/wiki/Neuch%C3%A2tel_Airport,
+29498,LSGP,small_airport,La Côte Airfield,46.406399,6.25806,1352,EU,CH,CH-VD,La Côte,no,LSGP,,LSGP,,https://www.lsgp.ch/,https://en.wikipedia.org/wiki/La_C%C3%B4te_Airfield,
+30327,LSGR,small_airport,Reichenbach Air Base,46.613602,7.67778,2385,EU,CH,CH-BE,Reichenbach im Kandertal,no,LSGR,,LSGR,,,https://de.wikipedia.org/wiki/Flugplatz_Reichenbach,
+4492,LSGS,medium_airport,Sion Airport,46.219166,7.326944,1582,EU,CH,CH-VS,Sion,no,LSGS,SIR,LSGS,,http://www.sionairport.ch,https://en.wikipedia.org/wiki/Sion_Airport,LSMS
+29499,LSGT,small_airport,La Gruyère  Airfield,46.5942,7.09444,2257,EU,CH,CH-FR,Epagny,no,LSGT,,LSGT,,https://www.aerodrome-gruyere.ch/,https://de.wikipedia.org/wiki/Flugplatz_Gruy%C3%A8res,
+29500,LSGY,small_airport,Yverdon-les-Bains Airfield,46.761871,6.613178,1421,EU,CH,CH-VD,Yverdon-les-Bains,no,LSGY,,LSGY,,http://www.lsgy.ch,https://fr.wikipedia.org/wiki/A%C3%A9rodrome_d%27Yverdon-les-Bains,
+605583,LSHA,heliport,Gstaad-Inn Grund Heliport,46.42948,7.27132,3599,EU,CH,CH-BE,,no,LSHA,,LSHA,,,,
+324129,LSHC,heliport,Collombey-Muraz Heliport,46.268501,6.959773,,EU,CH,CH-VS,Collombey-Muraz,no,,,LSEC,,,,LSHC
+43110,LSHG,heliport,Gampel Heliport,46.310055,7.724794,,EU,CH,CH-VS,Gampel,no,,,LSEG,,,,
+324883,LSHI,heliport,Inselspital Hospital Heliport,46.948237,7.424296,1880,EU,CH,CH-BE,Bern,no,,,LSHI,,,,
+517211,LSHU,heliport,Geneva University Hospital Helipad,46.193079,6.149247,1390,EU,CH,CH-GE,Geneva,no,,,LSHU,,,,
+4493,LSMA,medium_airport,Alpnach Air Base,46.943901,8.28417,1460,EU,CH,CH-OW,Alpnach,no,LSMA,,LSMA,,,https://en.wikipedia.org/wiki/Alpnach_Air_Base,
+4494,LSMD,medium_airport,Dübendorf Air Base,47.398602,8.64823,1470,EU,CH,CH-ZH,Zurich,no,LSMD,,LSMD,,,https://en.wikipedia.org/wiki/D%C3%BCbendorf_Air_Base,
+4495,LSME,medium_airport,Emmen Air Base,47.092444,8.305184,1400,EU,CH,CH-LU,Emmen,no,LSME,EML,LSME,,https://saf.hermannkeist.ch/emmen.html,https://en.wikipedia.org/wiki/Milit%C3%A4rflugplatz_Emmen,
+29503,LSML,small_airport,Lodrino Air Base,46.295898,8.99213,850,EU,CH,CH-TI,Lodrino,no,,,LSPR,,,https://en.wikipedia.org/wiki/Lodrino_Air_Base,LSML
+4497,LSMM,small_airport,Meiringen Air Base,46.742324,8.108919,1895,EU,CH,CH-BE,Meiringen,no,,,LSMM,,,https://en.wikipedia.org/wiki/Meiringen_Air_Base,Militärflugplatz Meiringen
+4498,LSMP,medium_airport,Payerne Air Base,46.8432,6.91506,1465,EU,CH,CH-FR,Payerne,no,LSMP,VIP,LSMP,,,https://en.wikipedia.org/wiki/Payerne_Airport,Payerne Airport
+514021,LSMV,heliport,Davos Stilli Heliport,46.812229,9.849857,5157,EU,CH,CH-GR,Davos,no,,,LSMV,,,,
+29660,LSPA,small_airport,Amlikon Airfield,47.573983,9.047785,1371,EU,CH,CH-TG,Amlikon,no,LSPA,,LSPA,,,https://de.wikipedia.org/wiki/Flugplatz_Amlikon,Flugplatz Amlikon
+29505,LSPD,small_airport,Dittingen Airfield,47.438599,7.49139,1758,EU,CH,CH-BL,Dittingen,no,,,LSPD,,https://sg-dittingen.ch/,https://de.wikipedia.org/wiki/Flugplatz_Dittingen,"Dittingen, LSPD,"
+29506,LSPF,small_airport,Schmerlat Airfield,47.690203,8.526178,1519,EU,CH,CH-SH,Neunkirch,no,,,LSPF,,,https://de.wikipedia.org/wiki/Flugplatz_Schaffhausen,"Flugplatz Schmerlat, Schaffhausen"
+29507,LSPG,small_airport,Kägiswil Airfield,46.908298,8.25417,1525,EU,CH,CH-OW,Sarnen,no,LSPG,,LSPG,,http://www.airportlspg.ch/,https://de.wikipedia.org/wiki/Flugplatz_K%C3%A4giswil,Flugplatz Kägiswil
+29508,LSPH,small_airport,Winterthur Airfield,47.514999,8.77194,1506,EU,CH,CH-ZH,Winterthur,no,LSPH,,LSPH,,,https://de.wikipedia.org/wiki/Flugplatz_Winterthur,"Flugplatz Winterthur, Flugplatz Hegmatten"
+29510,LSPL,small_airport,Langenthal Airfield,47.18281,7.741191,1575,EU,CH,CH-BE,Bleienbach,no,LSPL,,LSPL,,https://www.lspl.ch/,https://de.wikipedia.org/wiki/Flugplatz_Langenthal,
+4500,LSPM,small_airport,Ambri Airport,46.512501,8.68978,3241,EU,CH,CH-TI,Quinto,no,LSPM,,LSPM,,https://www.ambri-airport.com/,https://en.wikipedia.org/wiki/Ambri_Airport,
+29511,LSPN,small_airport,Triengen Airfield,47.2267,8.07806,1594,EU,CH,CH-LU,Triengen,no,LSPN,,LSPN,,http://www.flyingranch.ch,http://de.wikipedia.org/wiki/Triengen,"Lucerne, Trisa"
+29512,LSPO,small_airport,Olten Airfield,47.34131,7.88494,1368,EU,CH,CH-SO,Olten,no,,,LSPO,,,https://de.wikipedia.org/wiki/Flugplatz_Olten,
+30169,LSPU,small_airport,Münster Airfield,46.480301,8.26333,4380,EU,CH,CH-VS,Münster,no,LSPU,,LSPU,,,https://fr.wikipedia.org/wiki/A%C3%A9rodrome_de_M%C3%BCnster,Muenster
+29513,LSPV,small_airport,Wangen-Lachen Airfield,47.204835,8.867346,1335,EU,CH,CH-SZ,Wangen,no,LSPV,,LSPV,,http://www.flugplatzwangen.ch/,https://de.wikipedia.org/wiki/Flugplatz_Wangen-Lachen,Flugplatz Wangen-Lachen
+31852,LSTA,small_airport,Raron Airfield,46.30449,7.819085,2029,EU,CH,CH-VS,Raron,no,LSTA,,LSTA,,,https://de.wikipedia.org/wiki/Flugplatz_Raron,"LSMN, Raron Air Base"
+29692,LSTB,small_airport,Bellechasse Airfield,46.979315,7.13253,1421,EU,CH,CH-FR,Sugiez,no,,,LSTB,,,https://de.wikipedia.org/wiki/Flugplatz_Bellechasse,Aérodrome de Bellechasse
+29515,LSTO,small_airport,Môtiers Airfield,46.916698,6.615,2402,EU,CH,CH-NE,Môtiers,no,LSTO,,LSTO,,,https://de.wikipedia.org/wiki/Flugplatz_M%C3%B4tiers,"Aérodrome de Môtiers, Flugplatz Môtiers"
+29516,LSTR,small_airport,Montricher Airfield,46.590263,6.400591,2178,EU,CH,CH-VD,Montricher,no,,,LSTR,,,https://de.wikipedia.org/wiki/Flugplatz_Montricher,"Aérodrome de Montricher, Flugplatz Montricher"
+4501,LSTS,small_airport,Sankt Stephan Airfield,46.497398,7.41257,3304,EU,CH,CH-BE,Sankt Stephan,no,LSTS,,LSTS,,,https://de.wikipedia.org/wiki/Flugplatz_St._Stephan,"Flugplatz St Stephan, St Stephan"
+30588,LSTZ,small_airport,Zweisimmen Airfield,46.551713,7.381012,3068,EU,CH,CH-BE,Zweisimmen,no,LSTZ,,LSTZ,,http://www.zweisimmen.aero,https://de.wikipedia.org/wiki/Flugplatz_Zweisimmen,Flugplatz Zweisimmen
+354300,LSVD,small_airport,Clariden-Hüfifirn Mountain Landing Site,46.821944,8.880277,,EU,CH,CH-GL,Plateau nördlich Planurahütte,no,LSVD,,LSVD,,,,
+594915,LSVP,small_airport,Petersgrat Mountain Landing Site,46.468889,7.828333,,EU,CH,CH-BE,Firnplateau,no,LSVP,,LSVP,,,,
+596089,LSVV,small_airport,Vorabgletscher Mountain Landing Site,46.878333,9.151944,,EU,CH,CH-GR,Sattel,no,LSVV,,LSVV,,,,
+324130,LSXG,heliport,Gsteigwiler Heliport,46.647697,7.878219,,EU,CH,CH-BE,Gsteigwiler,no,,,LSXG,,,,
+43114,LSXH,heliport,Holziken Heliport,47.314143,8.026126,,EU,CH,CH-AG,Holziken,no,,,LSXH,,https://roseheli.ch/index.php/homepage/about-us,,
+324185,LSXL,heliport,Lauterbrunnen Heliport,46.585497,7.913509,,EU,CH,CH-BE,Lauterbrunnen,no,,,LSXL,,,,
+324892,LSXM,heliport,Sankt Moritz-Bad Heliport,46.47895,9.82422,,EU,CH,CH-GR,Sankt Moritz,no,,,LSXM,,,,
+43118,LSXO,heliport,Sankt Gallen-Winkeln Heliport,47.405528,9.290367,,EU,CH,CH-SG,Sankt Gallen,no,,,LSXO,,http://www.tsis.ch/heli/heliport/stgallen-winkeln.php,,
+43113,LSXP,heliport,Pfaffnau Heliport,47.235216,7.910015,,EU,CH,CH-LU,Pfaffnau,no,,,LSXP,,https://www.swisshelicopter.ch/de/ueber-uns/standorte/pfaffnau,,
+43116,LSXR,heliport,Lodrino Heliport,46.2901725769043,8.992927551269531,,EU,CH,CH-TI,Lodrino,no,,,LSXR,,,,
+43197,LSXS,heliport,Schindellegi Heliport,47.170312,8.714098,2600,EU,CH,CH-SZ,Schindellegi,no,,,LSXS,,,,
+353992,LSXT,heliport,Trogen Heliport,47.408977,9.473074,2647,EU,CH,CH-AR,Trogen,no,,,LSXT,,,,Bleichi
+324197,LSXU,heliport,Untervaz Heliport,46.912621,9.55081,,EU,CH,CH-GR,Untervaz,no,,,LSXU,,,,
+43092,LSXY,heliport,Leysin  Heliport,46.341801,7.0204,,EU,CH,CH-VD,Leysin,no,,,LSEY,,,,
+514016,LSXZ,heliport,Schattenhalb-Meiringen Heliport,46.71096,8.20148,2625,EU,CH,CH-BE,Schattenhalb,no,,,LSXZ,LSXZ,https://www.swisshelicopter.ch/en/about-us/helicopter-bases/schattenhalb-meiringen,,Geissholz Heliport
+596090,LSYI,small_airport,Limmerenfirn Mountain Landing Site,46.810556,8.967778,,EU,CH,CH-GL,Oberer Firnrand,no,LSYI,,LSYI,,,,
+594914,LSYK,small_airport,Kanderfirn Mountain Landing Site,46.485833,7.828333,,EU,CH,CH-BE,West of Mutthorn hut,no,LSYK,,LSYK,,,,
+594957,LSYR,small_airport,Rosa Blanche Mountain Landing Site,46.060833,7.354722,,EU,CH,CH-VS,Grat südlich Gipfel,no,LSYR,,LSYR,,,,
+523137,LSYX,small_airport,Glacier du Trient Mountain Landing Site,45.9883,7.0425,,EU,CH,CH-VS,Firnrand,no,LSYX,,LSYX,,,,
+4502,LSZA,medium_airport,Lugano Airport,46.004299,8.91058,915,EU,CH,CH-TI,Agno,yes,LSZA,LUG,LSZA,,https://www.luganoairport.ch/en/,https://en.wikipedia.org/wiki/Lugano_Airport,
+4503,LSZB,medium_airport,Bern Airport,46.912736,7.498819,1671,EU,CH,CH-BE,Bern,yes,LSZB,BRN,LSZB,,https://www.bernairport.ch/de/,https://en.wikipedia.org/wiki/Bern_Airport,"LSZB, Belp, Bern-Belp, Bern-Belp Regional Airfield, Regionalflugplatz Bern-Belp"
+46492,LSZC,small_airport,Buochs Airport,46.974444,8.396944,1475,EU,CH,CH-NW,Buochs,no,LSZC,BXO,LSZC,,http://www.airportbuochs.ch/,https://en.wikipedia.org/wiki/Buochs_Airport,LSMU
+29518,LSZE,small_airport,Bad Ragaz Airfield,47.014904,9.481815,1617,EU,CH,CH-SG,Bad Ragaz,no,LSZE,,LSZE,,http://www.lsze.ch/,https://de.wikipedia.org/wiki/Flugplatz_Bad_Ragaz,
+29519,LSZF,small_airport,Birrfeld Airfield,47.4436,8.23361,1300,EU,CH,CH-AG,Lupfig,no,LSZF,,LSZF,,http://www.birrfeld.ch/,https://de.wikipedia.org/wiki/Flugplatz_Birrfeld,
+4504,LSZG,medium_airport,Grenchen Airfield,47.181599,7.41719,1411,EU,CH,CH-SO,Grenchen,no,LSZG,,LSZG,,http://www.airport-grenchen.ch/,https://en.wikipedia.org/wiki/Grenchen_Airport,
+4505,LSZH,large_airport,Zürich Airport,47.458056,8.548056,1417,EU,CH,CH-ZH,Zurich,yes,LSZH,ZRH,LSZH,,http://www.zurich-airport.com/,https://en.wikipedia.org/wiki/Zurich_Airport,
+29520,LSZI,small_airport,Fricktal-Schupfart Airfield,47.5089,7.95,1788,EU,CH,CH-AG,Schupfart,no,LSZI,,LSZI,,,https://de.wikipedia.org/wiki/Flugplatz_Fricktal-Schupfart,
+29521,LSZJ,small_airport,Courtelary Airfield,47.183374,7.09085,2247,EU,CH,CH-BE,Courtelary,no,LSZJ,,LSZJ,,,https://fr.wikipedia.org/wiki/A%C3%A9rodrome_de_Courtelary,
+29522,LSZK,small_airport,Speck-Fehraltorf Airfield,47.3764,8.7575,1748,EU,CH,CH-ZH,Fehraltorf,no,LSZK,,LSZK,,https://www.fgzo.ch/,https://de.wikipedia.org/wiki/Flugplatz_Speck-Fehraltorf,Flugplatz Speck-Fehraltorf
+29523,LSZL,small_airport,Locarno Airport,46.162535,8.878908,650,EU,CH,CH-TI,Locarno,no,LSZL,,LSZL,,,https://en.wikipedia.org/wiki/Locarno_Airport,
+4496,LSZM,small_airport,Mollis Airfield,47.078353,9.064662,1485,EU,CH,CH-GL,Mollis,no,LSZM,,LSZM,,http://www.flugplatz-mollis.ch/,http://de.wikipedia.org/wiki/Mollis#Milit.C3.A4rflugplatz,"LSMF, Flugplatz Mollis, Militärflugplatz Mollis, Mollis Air Base"
+29524,LSZN,small_airport,Hausen am Albis Airfield,47.238602,8.51556,1928,EU,CH,CH-ZH,Hausen am Albis,no,LSZN,,LSZN,,https://www.fgho.ch/,https://de.wikipedia.org/wiki/Flugplatz_Hausen_am_Albis,"Flugfeld Hausen am Albis, Flugplatz Hausen am Albis"
+29525,LSZO,small_airport,Luzern-Beromünster Airfield,47.188993,8.204556,2146,EU,CH,CH-LU,Neudorf,no,LSZO,,LSZO,,https://www.flubag.ch,https://de.wikipedia.org/wiki/Flugplatz_Luzern-Berom%C3%BCnster,
+29526,LSZP,small_airport,Biel-Kappelen Airfield,47.088242,7.289055,1437,EU,CH,CH-BE,Kappelen,no,LSZP,,LSZP,,https://lszp.ch,https://de.wikipedia.org/wiki/Flugplatz_Biel-Kappelen,Worben
+300136,LSZQ,small_airport,Bressaucourt Airfield,47.392408,7.028956,1866,EU,CH,CH-JU,Bressaucourt,no,LSZQ,,LSZQ,,https://aerojura.ch/,https://fr.wikipedia.org/wiki/A%C3%A9rodrome_de_Bressaucourt,
+4506,LSZR,medium_airport,Sankt Gallen Altenrhein Airport,47.485001,9.56077,1306,EU,CH,CH-SG,St. Gallen,yes,LSZR,ACH,LSZR,,https://www.peoples.ch/lszr,https://en.wikipedia.org/wiki/St._Gallen-Altenrhein_Airport,
+4507,LSZS,medium_airport,Engadin Airport,46.5341,9.88411,5600,EU,CH,CH-GR,Samedan,no,LSZS,SMV,LSZS,,https://www.engadin-airport.ch/,https://en.wikipedia.org/wiki/Samedan_Airport,Engadin
+29527,LSZT,small_airport,Lommis Airfield,47.524399,9.00306,1539,EU,CH,CH-TG,Lommis,no,LSZT,,LSZT,,https://www.mfgt.ch/flugplatz/,https://de.wikipedia.org/wiki/Flugplatz_Lommis,Flugplatz Lommis
+29528,LSZU,small_airport,Buttwil Airfield,47.264702,8.3025,2372,EU,CH,CH-AG,Buttwil,no,LSZU,,LSZU,,,https://de.wikipedia.org/wiki/Flugplatz_Buttwil,
+29529,LSZV,small_airport,Sitterdorf Airfield,47.5089,9.26278,1660,EU,CH,CH-TG,Sitterdorf,no,LSZV,,LSZV,,,https://de.wikipedia.org/wiki/Flugplatz_Sitterdorf,"Flugplatz Sitterdorf, Sportflugplatz Sitterdorf"
+29530,LSZW,small_airport,Thun Airfield,46.756401,7.60056,1837,EU,CH,CH-BE,Thun,no,LSZW,,LSZW,,http://www.thun-airfield.ch,https://de.wikipedia.org/wiki/Flugplatz_Thun,"Flugplatz Thun, FVT"
+29531,LSZX,small_airport,Schänis Airfield,47.1717,9.03944,1365,EU,CH,CH-SG,Schänis,no,LSZX,,LSZX,,,https://de.wikipedia.org/wiki/Flugplatz_Sch%C3%A4nis,

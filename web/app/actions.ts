@@ -175,6 +175,28 @@ export async function configureAircraftPayload(data: FormData): Promise<void> {
   redirectWith("notice", "Aircraft payload stations updated.");
 }
 
+export async function configureAircraftPerformance(
+  data: FormData,
+): Promise<void> {
+  const aircraftId = formString(data, "aircraft_id");
+  const response = await request(
+    `/aircraft/${encodeURIComponent(aircraftId)}/performance`,
+    {
+      method: "PUT",
+      body: JSON.stringify({
+        passenger_capacity: Number(formString(data, "passenger_capacity")),
+        cargo_capacity_kg: formString(data, "cargo_capacity_kg"),
+        minimum_runway_ft: Number(formString(data, "minimum_runway_ft")),
+        range_nm: Number(formString(data, "range_nm")),
+      }),
+    },
+  );
+  if (!response.ok) {
+    redirectWith("error", await apiError(response));
+  }
+  redirectWith("notice", "Aircraft performance profile updated.");
+}
+
 export async function acceptMission(data: FormData): Promise<void> {
   const missionId = formString(data, "mission_id");
   const response = await request(

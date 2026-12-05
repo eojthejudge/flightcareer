@@ -4,6 +4,7 @@ import {
   createAircraft,
   createPilot,
   configureAircraftPayload,
+  configureAircraftPerformance,
   registerAndLogin,
   signIn,
   signOut,
@@ -24,6 +25,10 @@ type Aircraft = {
   status: string;
   passenger_station_indexes: number[];
   cargo_station_indexes: number[];
+  passenger_capacity: number | null;
+  cargo_capacity_kg: string | null;
+  minimum_runway_ft: number | null;
+  range_nm: number | null;
 };
 type Mission = {
   id: string;
@@ -620,6 +625,71 @@ async function CareerDashboard({ token }: { token: string }) {
                             }
                           >
                             Save payload mapping
+                          </button>
+                        </form>
+                        <form
+                          action={configureAircraftPerformance}
+                          className="payload-config-form"
+                        >
+                          <input
+                            type="hidden"
+                            name="aircraft_id"
+                            value={item.id}
+                          />
+                          <label>
+                            Passenger capacity (excluding crew)
+                            <input
+                              name="passenger_capacity"
+                              type="number"
+                              min="0"
+                              max="10000"
+                              required
+                              defaultValue={item.passenger_capacity ?? ""}
+                              disabled={item.status !== "available"}
+                            />
+                          </label>
+                          <label>
+                            Cargo capacity (kg)
+                            <input
+                              name="cargo_capacity_kg"
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              required
+                              defaultValue={item.cargo_capacity_kg ?? ""}
+                              disabled={item.status !== "available"}
+                            />
+                          </label>
+                          <label>
+                            Minimum runway (ft)
+                            <input
+                              name="minimum_runway_ft"
+                              type="number"
+                              min="1"
+                              max="100000"
+                              required
+                              defaultValue={item.minimum_runway_ft ?? ""}
+                              disabled={item.status !== "available"}
+                            />
+                          </label>
+                          <label>
+                            Range (nautical miles)
+                            <input
+                              name="range_nm"
+                              type="number"
+                              min="1"
+                              max="100000"
+                              required
+                              defaultValue={item.range_nm ?? ""}
+                              disabled={item.status !== "available"}
+                            />
+                          </label>
+                          <button
+                            className="button-secondary"
+                            type="submit"
+                            disabled={item.status !== "available"}
+                          >
+                            Save performance profile
                           </button>
                         </form>
                       </li>
