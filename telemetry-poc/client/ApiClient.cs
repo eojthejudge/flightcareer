@@ -31,6 +31,27 @@ namespace FlightCareer.TelemetryPoc
             }
         }
 
+        public static async Task<FlightPreflightConfig> GetFlightPreflightConfigAsync(
+            HttpClient client,
+            string accessToken,
+            string flightSessionId)
+        {
+            using (var request = new HttpRequestMessage(
+                HttpMethod.Get,
+                "flight-sessions/" + Uri.EscapeDataString(flightSessionId)
+                    + "/preflight-config"))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue(
+                    "Bearer",
+                    accessToken);
+                using (HttpResponseMessage response = await client.SendAsync(request))
+                {
+                    await EnsureSuccessAsync(response);
+                    return await ReadJsonAsync<FlightPreflightConfig>(response);
+                }
+            }
+        }
+
         public static async Task SendTelemetryAsync(
             HttpClient client,
             string accessToken,
@@ -135,6 +156,38 @@ namespace FlightCareer.TelemetryPoc
         public TelemetrySample[] Samples { get; set; }
     }
 
+    [DataContract]
+    internal sealed class FlightPreflightConfig
+    {
+        [DataMember(Name = "flight_session_id", Order = 1)]
+        public string FlightSessionId { get; set; }
+
+        [DataMember(Name = "aircraft_registration", Order = 2)]
+        public string AircraftRegistration { get; set; }
+
+        [DataMember(Name = "passenger_station_indexes", Order = 3)]
+        public int[] PassengerStationIndexes { get; set; }
+
+        [DataMember(Name = "cargo_station_indexes", Order = 4)]
+        public int[] CargoStationIndexes { get; set; }
+
+        [DataMember(Name = "mission_kind", Order = 5)]
+        public string MissionKind { get; set; }
+
+        [DataMember(Name = "cargo_kg", Order = 6)]
+        public string CargoKg { get; set; }
+    }
+
+    [DataContract]
+    internal sealed class PayloadStationReading
+    {
+        [DataMember(Name = "station_index", Order = 1)]
+        public int StationIndex { get; set; }
+
+        [DataMember(Name = "weight_kg", Order = 2)]
+        public double WeightKg { get; set; }
+    }
+
     internal sealed class ApiRequestException : Exception
     {
         public ApiRequestException(HttpStatusCode statusCode, string message)
@@ -155,25 +208,31 @@ namespace FlightCareer.TelemetryPoc
         [DataMember(Name = "aircraft_title", Order = 2)]
         public string AircraftTitle { get; set; }
 
-        [DataMember(Name = "latitude", Order = 3)]
+        [DataMember(Name = "aircraft_registration", Order = 3)]
+        public string AircraftRegistration { get; set; }
+
+        [DataMember(Name = "payload_stations", Order = 4)]
+        public PayloadStationReading[] PayloadStations { get; set; }
+
+        [DataMember(Name = "latitude", Order = 5)]
         public double Latitude { get; set; }
 
-        [DataMember(Name = "longitude", Order = 4)]
+        [DataMember(Name = "longitude", Order = 6)]
         public double Longitude { get; set; }
 
-        [DataMember(Name = "altitude_feet", Order = 5)]
+        [DataMember(Name = "altitude_feet", Order = 7)]
         public double AltitudeFeet { get; set; }
 
-        [DataMember(Name = "groundspeed_knots", Order = 6)]
+        [DataMember(Name = "groundspeed_knots", Order = 8)]
         public double GroundspeedKnots { get; set; }
 
-        [DataMember(Name = "fuel_percent", Order = 7)]
+        [DataMember(Name = "fuel_percent", Order = 9)]
         public double FuelPercent { get; set; }
 
-        [DataMember(Name = "engine_running", Order = 8)]
+        [DataMember(Name = "engine_running", Order = 10)]
         public bool EngineRunning { get; set; }
 
-        [DataMember(Name = "on_ground", Order = 9)]
+        [DataMember(Name = "on_ground", Order = 11)]
         public bool OnGround { get; set; }
     }
 }

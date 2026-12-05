@@ -4,6 +4,8 @@ import sys
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import create_engine, delete, event, select
@@ -27,11 +29,21 @@ from app.models import (
 )
 from app.schemas import TelemetryBatch
 
+TEST_TIME_ORIGIN = datetime(2026, 12, 2, 10, tzinfo=timezone.utc)
+TEST_TIME_BASE = datetime.now(timezone.utc) - timedelta(seconds=5)
 
-def sample(timestamp, latitude=46.91, longitude=7.5):
+
+def sample(timestamp, latitude=46, longitude=7, registration="HB-OWN"):
+    parsed_timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    sample_timestamp = TEST_TIME_BASE + (parsed_timestamp - TEST_TIME_ORIGIN)
     return {
-        "timestamp": timestamp,
+        "timestamp": sample_timestamp.isoformat().replace("+00:00", "Z"),
         "aircraft_title": "C172",
+        "aircraft_registration": registration,
+        "payload_stations": [
+            {"station_index": 1, "weight_kg": 75},
+            {"station_index": 2, "weight_kg": 0},
+        ],
         "latitude": latitude,
         "longitude": longitude,
         "altitude_feet": 2000,
@@ -51,6 +63,15 @@ def account(client, name):
         "/auth/login", json={"username": name, "password": password}
     ).json()["access_token"]
     return user["id"], {"Authorization": f"Bearer {token}"}
+
+
+def configure_payload(client, headers, aircraft_id):
+    response = client.put(
+        f"/aircraft/{aircraft_id}/payload-stations",
+        headers=headers,
+        json={"passenger_station_indexes": [1], "cargo_station_indexes": [2]},
+    )
+    assert response.status_code == 200
 
 
 def flagged_flight(client, username="reviewpilot", company=False):
@@ -76,6 +97,7 @@ def flagged_flight(client, username="reviewpilot", company=False):
         ).json()
         plane_payload["company_id"] = company_record["id"]
     plane = client.post("/aircraft", headers=headers, json=plane_payload).json()
+    configure_payload(client, headers, plane["id"])
     assignment = client.post(
         f"/missions/{mission_id}/accept",
         headers=headers,
@@ -85,9 +107,10 @@ def flagged_flight(client, username="reviewpilot", company=False):
         f"/assignments/{assignment['id']}/flight-session", headers=headers
     ).json()
     samples = [
-        sample("2026-12-02T10:00:00Z", 46, 7),
-        sample("2026-12-02T10:05:00Z", 46, 7.5) | {"on_ground": False},
-        sample("2026-12-02T10:06:00Z", 46, 8),
+        sample("2026-12-02T10:00:00Z", 46, 7, plane["registration"]),
+        sample("2026-12-02T10:05:00Z", 46, 7.5, plane["registration"])
+        | {"on_ground": False},
+        sample("2026-12-02T10:06:00Z", 46, 8, plane["registration"]),
     ]
     assert (
         client.post(
@@ -282,6 +305,7 @@ def test_flight_session_creation_and_ownership(client):
             "airport_identifier": "LSZB",
         },
     ).json()
+    configure_payload(client, alice, aircraft["id"])
     assignment = client.post(
         f"/missions/{mission_id}/accept",
         headers=alice,
@@ -344,6 +368,187 @@ def test_flight_session_creation_and_ownership(client):
     assert client.get("/aircraft", headers=alice).json()[0]["status"] == "in_flight"
 
 
+def test_first_telemetry_requires_valid_preflight(client):
+    _, alice = account(client, "alice")
+    mission_id = seed_offers(client)[0]
+    client.post("/pilots", headers=alice, json={"name": "Alice"})
+    aircraft = client.post(
+        "/aircraft",
+        headers=alice,
+        json={
+            "registration": "HB-OWN",
+            "aircraft_type": "C172",
+            "airport_identifier": "LSZB",
+        },
+    ).json()
+    configure_payload(client, alice, aircraft["id"])
+    assignment = client.post(
+        f"/missions/{mission_id}/accept",
+        headers=alice,
+        json={"aircraft_id": aircraft["id"]},
+    ).json()
+    flight = client.post(
+        f"/assignments/{assignment['id']}/flight-session", headers=alice
+    ).json()
+    url = f"/flight-sessions/{flight['id']}/telemetry"
+    assert (
+        client.get(f"/flight-sessions/{flight['id']}/preflight-config").status_code
+        == 401
+    )
+    preflight_config = client.get(
+        f"/flight-sessions/{flight['id']}/preflight-config", headers=alice
+    )
+    assert preflight_config.status_code == 200
+    assert preflight_config.json()["aircraft_registration"] == "HB-OWN"
+    assert preflight_config.json()["passenger_station_indexes"] == [1]
+    assert preflight_config.json()["cargo_station_indexes"] == [2]
+
+    stale = sample("2026-12-02T10:00:00Z")
+    stale["timestamp"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    invalid_samples = [
+        (stale, "current"),
+        (sample("2026-12-02T10:00:00Z", registration="OTHER"), "does not match"),
+        (sample("2026-12-02T10:00:00Z") | {"on_ground": False}, "on the ground"),
+        (sample("2026-12-02T10:00:00Z", latitude=46.1), "within 3 nautical miles"),
+        (
+            sample("2026-12-02T10:00:00Z")
+            | {
+                "payload_stations": [
+                    {"station_index": 1, "weight_kg": 0},
+                    {"station_index": 2, "weight_kg": 0},
+                ]
+            },
+            "Expected 1 passengers",
+        ),
+        (
+            sample("2026-12-02T10:00:00Z")
+            | {
+                "payload_stations": [
+                    {"station_index": 1, "weight_kg": 75},
+                ]
+            },
+            "one weight reading for every configured payload station",
+        ),
+    ]
+    for telemetry_sample, expected_detail in invalid_samples:
+        response = client.post(
+            url,
+            headers=alice,
+            json={"version": 1, "samples": [telemetry_sample]},
+        )
+        assert response.status_code == 409
+        assert expected_detail in response.json()["detail"]
+        assert (
+            client.get(f"/flight-sessions/{flight['id']}", headers=alice).json()[
+                "status"
+            ]
+            == "created"
+        )
+        assert client.get("/aircraft", headers=alice).json()[0]["status"] == "reserved"
+        assert client.get(url, headers=alice).status_code == 404
+
+    accepted = client.post(
+        url,
+        headers=alice,
+        json={
+            "version": 1,
+            "samples": [sample("2026-12-02T10:00:00Z", registration="hb-own")],
+        },
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["sample_count"] == 1
+    assert accepted.json()["first_sample"]["aircraft_registration"] == "HB-OWN"
+    assert (
+        client.get(f"/flight-sessions/{flight['id']}", headers=alice).json()["status"]
+        == "in_progress"
+    )
+    assert client.get("/aircraft", headers=alice).json()[0]["status"] == "in_flight"
+
+
+def test_cargo_preflight_requires_mission_weight(client):
+    _, alice = account(client, "alice")
+    client.post("/pilots", headers=alice, json={"name": "Alice"})
+    mission_id = seed_offers(client)[0]
+    generator = client.app.dependency_overrides[get_session]()
+    try:
+        session = next(generator)
+        mission = Mission(
+            reference="CARGO-250",
+            title="250 kg cargo",
+            kind="cargo",
+            departure_airport="LSZB",
+            arrival_airport="LSZA",
+            reward_minor_units=100,
+            currency="CHF",
+            cargo_kg=Decimal("250.00"),
+        )
+        session.add(mission)
+        session.commit()
+        mission_id = str(mission.id)
+    finally:
+        generator.close()
+
+    aircraft = client.post(
+        "/aircraft",
+        headers=alice,
+        json={
+            "registration": "HB-CARGO",
+            "aircraft_type": "C172",
+            "airport_identifier": "LSZB",
+        },
+    ).json()
+    assignment = client.post(
+        f"/missions/{mission_id}/accept",
+        headers=alice,
+        json={"aircraft_id": aircraft["id"]},
+    ).json()
+    flight = client.post(
+        f"/assignments/{assignment['id']}/flight-session", headers=alice
+    ).json()
+    url = f"/flight-sessions/{flight['id']}/telemetry"
+    config_url = f"/flight-sessions/{flight['id']}/preflight-config"
+    assert client.get(config_url, headers=alice).json()["cargo_station_indexes"] == []
+    configure_payload(client, alice, aircraft["id"])
+    assert client.get(config_url, headers=alice).json()["cargo_station_indexes"] == [2]
+    underloaded = sample("2026-12-02T10:00:00Z") | {
+        "aircraft_registration": aircraft["registration"],
+        "payload_stations": [
+            {"station_index": 1, "weight_kg": 0},
+            {"station_index": 2, "weight_kg": 200},
+        ],
+    }
+    response = client.post(
+        url, headers=alice, json={"version": 1, "samples": [underloaded]}
+    )
+    assert response.status_code == 409
+    assert "Expected 250 kg cargo" in response.json()["detail"]
+    assert (
+        client.get(f"/flight-sessions/{flight['id']}", headers=alice).json()["status"]
+        == "created"
+    )
+
+    loaded = underloaded | {
+        "payload_stations": [
+            {"station_index": 1, "weight_kg": 0},
+            {"station_index": 2, "weight_kg": 250.5},
+        ]
+    }
+    response = client.post(url, headers=alice, json={"version": 1, "samples": [loaded]})
+    assert response.status_code == 200
+    assert (
+        client.get(f"/flight-sessions/{flight['id']}", headers=alice).json()["status"]
+        == "in_progress"
+    )
+    assert (
+        client.put(
+            f"/aircraft/{aircraft['id']}/payload-stations",
+            headers=alice,
+            json={"passenger_station_indexes": [1], "cargo_station_indexes": [3]},
+        ).status_code
+        == 409
+    )
+
+
 def test_telemetry_order_ownership_and_review_flags(client):
     _, alice = account(client, "alice")
     _, bob = account(client, "bob")
@@ -358,6 +563,7 @@ def test_telemetry_order_ownership_and_review_flags(client):
             "airport_identifier": "LSZB",
         },
     ).json()
+    configure_payload(client, alice, aircraft["id"])
     assignment = client.post(
         f"/missions/{mission_id}/accept",
         headers=alice,
@@ -368,7 +574,7 @@ def test_telemetry_order_ownership_and_review_flags(client):
     ).json()
     url = f"/flight-sessions/{flight['id']}/telemetry"
     first = sample("2026-12-02T10:00:00Z")
-    second = sample("2026-12-02T10:00:01Z", latitude=46.9101)
+    second = sample("2026-12-02T10:00:01Z", latitude=46.0001)
     batch = {"version": 1, "samples": [first, second]}
     assert client.post(url, json=batch).status_code == 401
     assert client.post(url, headers=bob, json=batch).status_code == 404
@@ -503,7 +709,6 @@ def test_telemetry_order_ownership_and_review_flags(client):
         "normal",
         "suspicious",
         "legacy",
-        "airborne_start",
         "implausible_speed",
         "ground_overspeed",
         "unknown_speed",
@@ -523,6 +728,7 @@ def test_submission_validates_arrival_and_preserves_review_evidence(client, scen
             "airport_identifier": "LSZB",
         },
     ).json()
+    configure_payload(client, alice, aircraft["id"])
     assignment = client.post(
         f"/missions/{mission_id}/accept",
         headers=alice,
@@ -538,9 +744,7 @@ def test_submission_validates_arrival_and_preserves_review_evidence(client, scen
     assert client.post(url, headers=bob).status_code == 404
     assert client.post(url, headers=alice).status_code == 409
 
-    start = sample("2026-12-02T10:00:00Z", 46.1 if scenario == "suspicious" else 46, 7)
-    if scenario == "airborne_start":
-        start["on_ground"] = False
+    start = sample("2026-12-02T10:00:00Z", 46, 7)
     if scenario == "ground_overspeed":
         start["groundspeed_knots"] = 251
     assert (
@@ -630,13 +834,11 @@ def test_submission_validates_arrival_and_preserves_review_evidence(client, scen
         == {
             "normal": [],
             "suspicious": [
-                "departure_too_far",
                 "no_airborne_sample",
                 "telemetry_gaps",
                 "position_jumps",
             ],
             "legacy": ["airborne_history_incomplete"],
-            "airborne_start": ["departure_not_on_ground"],
             "implausible_speed": ["implausible_speed"],
             "ground_overspeed": ["implausible_speed"],
             "unknown_speed": ["speed_history_incomplete"],
@@ -712,6 +914,8 @@ def test_concurrent_flight_session_creation_is_idempotent(flagged, monkeypatch, 
                         airport_identifier=departure,
                         owner_user_id=user_id,
                         status="reserved",
+                        passenger_station_indexes=[1],
+                        cargo_station_indexes=[2],
                     ),
                     Mission(
                         id=mission_id,
@@ -757,9 +961,9 @@ def test_concurrent_flight_session_creation_is_idempotent(flagged, monkeypatch, 
             {
                 "version": 1,
                 "samples": [
-                    sample("2026-12-02T10:00:00Z")
+                    sample("2026-12-02T10:00:00Z", 1, 2, f"T{suffix}")
                     if flagged
-                    else sample("2026-12-02T10:00:00Z", 1, 2)
+                    else sample("2026-12-02T10:00:00Z", 1, 2, f"T{suffix}")
                 ],
             }
         )
@@ -786,12 +990,12 @@ def test_concurrent_flight_session_creation_is_idempotent(flagged, monkeypatch, 
                     {
                         "version": 1,
                         "samples": (
-                            [sample("2026-12-02T10:00:01Z", 3, 4)]
+                            [sample("2026-12-02T10:00:01Z", 3, 4, f"T{suffix}")]
                             if flagged
                             else [
-                                sample("2026-12-02T10:00:30Z", 1, 2.05)
+                                sample("2026-12-02T10:00:30Z", 1, 2.05, f"T{suffix}")
                                 | {"on_ground": False},
-                                sample("2026-12-02T10:01:00Z", 1, 2.1),
+                                sample("2026-12-02T10:01:00Z", 1, 2.1, f"T{suffix}"),
                             ]
                         ),
                     }
@@ -1000,6 +1204,7 @@ def test_company_reward_split_and_member_visibility(client, reward):
             "company_id": company["id"],
         },
     ).json()
+    configure_payload(client, owner, plane["id"])
     assignment = client.post(
         f"/missions/{mission_id}/accept",
         headers=pilot,
@@ -1009,9 +1214,10 @@ def test_company_reward_split_and_member_visibility(client, reward):
         f"/assignments/{assignment['id']}/flight-session", headers=pilot
     ).json()
     samples = [
-        sample("2026-12-02T10:00:00Z", 46, 7),
-        sample("2026-12-02T10:01:00Z", 46, 7.5) | {"on_ground": False},
-        sample("2026-12-02T10:02:00Z", 46, 8),
+        sample("2026-12-02T10:00:00Z", 46, 7, plane["registration"]),
+        sample("2026-12-02T10:01:00Z", 46, 7.5, plane["registration"])
+        | {"on_ground": False},
+        sample("2026-12-02T10:02:00Z", 46, 8, plane["registration"]),
     ]
     assert (
         client.post(

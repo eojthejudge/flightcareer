@@ -376,6 +376,9 @@ label {
 .fleet-list li {
   border-top: 1px solid #283649;
   padding: 0.85rem 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
 }
 
 .fleet-list li span {
@@ -390,6 +393,18 @@ label {
 .fleet-list small {
   color: #8796a8;
   font-size: 0.72rem;
+}
+
+.payload-config-form {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  width: 100%;
+}
+
+.payload-config-form button {
+  grid-column: 1 / -1;
 }
 
 .fleet-location {
@@ -474,5 +489,9 @@ label {
 
   .assignment-actions {
     justify-content: flex-start;
+  }
+
+  .payload-config-form {
+    grid-template-columns: 1fr;
   }
 }

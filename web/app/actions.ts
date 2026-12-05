@@ -54,6 +54,18 @@ function formString(data: FormData, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
+function stationIndexes(data: FormData, key: string): number[] {
+  const value = formString(data, key).trim();
+  if (!value) {
+    return [];
+  }
+  const parts = value.split(",").map((part) => part.trim());
+  if (parts.some((part) => !/^\d+$/.test(part))) {
+    redirectWith("error", "Payload stations must be comma-separated numbers.");
+  }
+  return parts.map(Number);
+}
+
 async function setSessionCookie(token: string): Promise<void> {
   const forwardedProtocol = (await headers()).get("x-forwarded-proto");
   (await cookies()).set(SESSION_COOKIE, token, {
@@ -129,12 +141,38 @@ export async function createAircraft(data: FormData): Promise<void> {
       registration: formString(data, "registration"),
       aircraft_type: formString(data, "aircraft_type"),
       airport_identifier: formString(data, "airport_identifier"),
+      passenger_station_indexes: stationIndexes(
+        data,
+        "passenger_station_indexes",
+      ),
+      cargo_station_indexes: stationIndexes(data, "cargo_station_indexes"),
     }),
   });
   if (!response.ok) {
     redirectWith("error", await apiError(response));
   }
   redirectWith("notice", "Aircraft added to your fleet.");
+}
+
+export async function configureAircraftPayload(data: FormData): Promise<void> {
+  const aircraftId = formString(data, "aircraft_id");
+  const response = await request(
+    `/aircraft/${encodeURIComponent(aircraftId)}/payload-stations`,
+    {
+      method: "PUT",
+      body: JSON.stringify({
+        passenger_station_indexes: stationIndexes(
+          data,
+          "passenger_station_indexes",
+        ),
+        cargo_station_indexes: stationIndexes(data, "cargo_station_indexes"),
+      }),
+    },
+  );
+  if (!response.ok) {
+    redirectWith("error", await apiError(response));
+  }
+  redirectWith("notice", "Aircraft payload stations updated.");
 }
 
 export async function acceptMission(data: FormData): Promise<void> {

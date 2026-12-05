@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -17,7 +19,7 @@ namespace FlightCareer.TelemetryPoc
         private const int SimConnectMessage = 0x0402;
         private const int ReconnectIntervalMilliseconds = 3000;
 
-        private readonly HttpClient _httpClient;
+        private HttpClient _httpClient;
         private readonly TextBox _apiUrl = new TextBox();
         private readonly TextBox _username = new TextBox();
         private readonly TextBox _password = new TextBox();
@@ -25,6 +27,10 @@ namespace FlightCareer.TelemetryPoc
         private readonly Label _status = new Label();
         private readonly Button _startButton = new Button();
         private readonly System.Windows.Forms.Timer _reconnectTimer;
+        private readonly Dictionary<uint, int> _payloadRequestStations =
+            new Dictionary<uint, int>();
+        private readonly Dictionary<int, PayloadStationCache> _payloadStationReadings =
+            new Dictionary<int, PayloadStationCache>();
         private string _accessToken;
         private string _accountUsername;
         private string _accountPassword;
@@ -32,6 +38,7 @@ namespace FlightCareer.TelemetryPoc
         private int _uploadInProgress;
         private int _connectionGeneration;
         private bool _telemetryUploadsPaused;
+        private FlightPreflightConfig _preflightConfig;
         private SimConnect _simConnect;
 
         public TelemetryWindow(HttpClient httpClient)
@@ -160,7 +167,12 @@ namespace FlightCareer.TelemetryPoc
                 return;
             }
 
-            _httpClient.BaseAddress = new Uri(apiUrl.TrimEnd('/') + "/");
+            var baseAddress = new Uri(apiUrl.TrimEnd('/') + "/");
+            if (_httpClient.BaseAddress != baseAddress)
+            {
+                _httpClient.Dispose();
+                _httpClient = new HttpClient { BaseAddress = baseAddress };
+            }
             _activeFlightSessionId = flightSessionId.ToString("D");
             _startButton.Enabled = false;
             _status.Text = "Signing in to FlightCareer...";
@@ -171,6 +183,34 @@ namespace FlightCareer.TelemetryPoc
                     _httpClient,
                     _accountUsername,
                     _accountPassword);
+                _preflightConfig = await ApiClient.GetFlightPreflightConfigAsync(
+                    _httpClient,
+                    _accessToken,
+                    _activeFlightSessionId);
+                if (!Guid.TryParse(
+                    _preflightConfig.FlightSessionId,
+                    out Guid configuredFlightId)
+                    || configuredFlightId != flightSessionId)
+                {
+                    throw new InvalidDataException(
+                        "The API returned configuration for a different flight session.");
+                }
+                if (_preflightConfig.MissionKind == "passenger"
+                    && (_preflightConfig.PassengerStationIndexes == null
+                        || _preflightConfig.PassengerStationIndexes.Length == 0))
+                {
+                    _startButton.Enabled = true;
+                    SetStatus("Configure passenger seat stations on this aircraft in the dashboard.");
+                    return;
+                }
+                if (_preflightConfig.MissionKind == "cargo"
+                    && (_preflightConfig.CargoStationIndexes == null
+                        || _preflightConfig.CargoStationIndexes.Length == 0))
+                {
+                    _startButton.Enabled = true;
+                    SetStatus("Configure cargo stations on this aircraft in the dashboard.");
+                    return;
+                }
                 _apiUrl.Enabled = false;
                 _username.Enabled = false;
                 _password.Enabled = false;
@@ -227,6 +267,32 @@ namespace FlightCareer.TelemetryPoc
                 client.OnRecvException += OnRecvException;
                 client.OnRecvSimobjectData += OnRecvSimobjectData;
                 RegisterAircraftData(client);
+                _payloadRequestStations.Clear();
+                _payloadStationReadings.Clear();
+                foreach (int stationIndex in ConfiguredStationIndexes())
+                {
+                    int definitionId = PayloadDefinitionId(stationIndex);
+                    uint requestId = PayloadRequestId(stationIndex);
+                    var definition = (Definitions)definitionId;
+                    client.AddToDataDefinition(
+                        definition,
+                        "PAYLOAD STATION WEIGHT:" + stationIndex,
+                        "pounds",
+                        SIMCONNECT_DATATYPE.FLOAT64,
+                        0,
+                        SimConnect.SIMCONNECT_UNUSED);
+                    client.RegisterDataDefineStruct<PayloadStationData>(definition);
+                    _payloadRequestStations.Add(requestId, stationIndex);
+                    client.RequestDataOnSimObject(
+                        (Requests)requestId,
+                        definition,
+                        SimConnect.SIMCONNECT_OBJECT_ID_USER,
+                        SIMCONNECT_PERIOD.SECOND,
+                        SIMCONNECT_DATA_REQUEST_FLAG.DEFAULT,
+                        0,
+                        0,
+                        0);
+                }
                 client.RequestDataOnSimObject(
                     Requests.Aircraft,
                     Definitions.Aircraft,
@@ -252,6 +318,13 @@ namespace FlightCareer.TelemetryPoc
             client.AddToDataDefinition(
                 Definitions.Aircraft,
                 "TITLE",
+                null,
+                SIMCONNECT_DATATYPE.STRING256,
+                0,
+                SimConnect.SIMCONNECT_UNUSED);
+            client.AddToDataDefinition(
+                Definitions.Aircraft,
+                "ATC ID",
                 null,
                 SIMCONNECT_DATATYPE.STRING256,
                 0,
@@ -319,16 +392,38 @@ namespace FlightCareer.TelemetryPoc
             SimConnect sender,
             SIMCONNECT_RECV_SIMOBJECT_DATA data)
         {
-            if (sender != _simConnect || (Requests)data.dwRequestID != Requests.Aircraft)
+            if (sender != _simConnect)
+            {
+                return;
+            }
+
+            if (_payloadRequestStations.TryGetValue(data.dwRequestID, out int stationIndex))
+            {
+                PayloadStationData payload = (PayloadStationData)data.dwData[0];
+                _payloadStationReadings[stationIndex] = new PayloadStationCache
+                {
+                    WeightKg = payload.WeightPounds * 0.45359237,
+                    ReceivedAtUtc = DateTime.UtcNow
+                };
+                return;
+            }
+            if (data.dwRequestID != (uint)Requests.Aircraft)
             {
                 return;
             }
 
             AircraftData aircraft = (AircraftData)data.dwData[0];
+            if (!TryReadPayloadStations(out PayloadStationReading[] payloadStations))
+            {
+                SetStatus("Waiting for current payload station readings from MSFS...");
+                return;
+            }
             var sample = new TelemetrySample
             {
                 Timestamp = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
                 AircraftTitle = aircraft.Title,
+                AircraftRegistration = aircraft.Registration,
+                PayloadStations = payloadStations,
                 Latitude = aircraft.Latitude,
                 Longitude = aircraft.Longitude,
                 AltitudeFeet = aircraft.AltitudeFeet,
@@ -355,18 +450,96 @@ namespace FlightCareer.TelemetryPoc
                     sample.AltitudeFeet,
                     sample.GroundspeedKnots));
             }
+            LogTelemetry(sample);
+            await SendTelemetryAsync(sample, _connectionGeneration);
+        }
+
+        private void LogTelemetry(TelemetrySample sample)
+        {
+            var cargoIndexes = new HashSet<int>(_preflightConfig.CargoStationIndexes ?? new int[0]);
+            PayloadStationReading[] cargoReadings = sample.PayloadStations
+                .Where(reading => cargoIndexes.Contains(reading.StationIndex))
+                .ToArray();
+            string cargoStations = cargoReadings.Length == 0
+                ? "none"
+                : string.Join(", ", cargoReadings.Select(reading => string.Format(
+                    CultureInfo.InvariantCulture,
+                    "#{0}: {1:F2} kg ({2:F2} lb)",
+                    reading.StationIndex,
+                    reading.WeightKg,
+                    reading.WeightKg / 0.45359237)));
+            double cargoKg = cargoReadings.Sum(reading => reading.WeightKg);
+            string requiredCargo = _preflightConfig.MissionKind == "cargo"
+                ? string.Format(
+                    CultureInfo.InvariantCulture,
+                    " | required cargo {0} kg",
+                    _preflightConfig.CargoKg ?? "unavailable")
+                : "";
             Log(string.Format(
                 CultureInfo.InvariantCulture,
-                "{0} | {1:F5}, {2:F5} | {3:F0} ft | {4:F1} kt | fuel {5:F1}% | engine {6} | on-ground {7}",
+                "{0} | registration {1} (assigned {2}) | {3:F5}, {4:F5} | {5:F0} ft | {6:F1} kt | fuel {7:F1}% | engine {8} | on-ground {9} | cargo stations {10} | cargo total {11:F2} kg ({12:F2} lb){13}",
                 sample.AircraftTitle,
+                string.IsNullOrWhiteSpace(sample.AircraftRegistration)
+                    ? "<missing>"
+                    : sample.AircraftRegistration,
+                string.IsNullOrWhiteSpace(_preflightConfig.AircraftRegistration)
+                    ? "<missing>"
+                    : _preflightConfig.AircraftRegistration,
                 sample.Latitude,
                 sample.Longitude,
                 sample.AltitudeFeet,
                 sample.GroundspeedKnots,
                 sample.FuelPercent,
                 sample.EngineRunning,
-                sample.OnGround));
-            await SendTelemetryAsync(sample, _connectionGeneration);
+                sample.OnGround,
+                cargoStations,
+                cargoKg,
+                cargoKg / 0.45359237,
+                requiredCargo));
+        }
+
+        private IEnumerable<int> ConfiguredStationIndexes()
+        {
+            return (_preflightConfig.PassengerStationIndexes ?? new int[0])
+                .Concat(_preflightConfig.CargoStationIndexes ?? new int[0])
+                .Distinct()
+                .OrderBy(index => index);
+        }
+
+        private bool TryReadPayloadStations(out PayloadStationReading[] readings)
+        {
+            DateTime now = DateTime.UtcNow;
+            var result = new List<PayloadStationReading>();
+            foreach (int stationIndex in ConfiguredStationIndexes())
+            {
+                if (!_payloadStationReadings.TryGetValue(
+                    stationIndex,
+                    out PayloadStationCache cached)
+                    || (now - cached.ReceivedAtUtc).TotalSeconds > 3)
+                {
+                    readings = null;
+                    return false;
+                }
+
+                result.Add(new PayloadStationReading
+                {
+                    StationIndex = stationIndex,
+                    WeightKg = cached.WeightKg
+                });
+            }
+
+            readings = result.ToArray();
+            return true;
+        }
+
+        private static int PayloadDefinitionId(int stationIndex)
+        {
+            return 100 + stationIndex;
+        }
+
+        private static uint PayloadRequestId(int stationIndex)
+        {
+            return (uint)(100 + stationIndex);
         }
 
         private async Task SendTelemetryAsync(TelemetrySample sample, int connectionGeneration)
@@ -411,6 +584,14 @@ namespace FlightCareer.TelemetryPoc
                         sample);
                     Log("Reauthenticated with FlightCareer after access-token expiry.");
                 }
+            }
+            catch (ApiRequestException exception)
+                when (exception.StatusCode == HttpStatusCode.Conflict
+                    && exception.Message.Contains("Preflight check failed:"))
+            {
+                SetStatus(exception.Message + " Waiting for valid telemetry...");
+                Log("Preflight check not passed; will retry with the next sample: "
+                    + exception.Message);
             }
             catch (ApiRequestException exception)
             {
@@ -474,6 +655,8 @@ namespace FlightCareer.TelemetryPoc
             SimConnect client = _simConnect;
             _simConnect = null;
             _connectionGeneration++;
+            _payloadRequestStations.Clear();
+            _payloadStationReadings.Clear();
             if (client != null)
             {
                 client.Dispose();
@@ -511,11 +694,25 @@ namespace FlightCareer.TelemetryPoc
             Aircraft = 0
         }
 
+        private sealed class PayloadStationCache
+        {
+            public double WeightKg { get; set; }
+            public DateTime ReceivedAtUtc { get; set; }
+        }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        private struct PayloadStationData
+        {
+            public double WeightPounds;
+        }
+
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi, Pack = 1)]
         private struct AircraftData
         {
             [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
             public string Title;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+            public string Registration;
             public double Latitude;
             public double Longitude;
             public double AltitudeFeet;

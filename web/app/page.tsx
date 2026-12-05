@@ -3,6 +3,7 @@ import {
   acceptMission,
   createAircraft,
   createPilot,
+  configureAircraftPayload,
   registerAndLogin,
   signIn,
   signOut,
@@ -21,6 +22,8 @@ type Aircraft = {
   aircraft_type: string;
   airport_identifier: string;
   status: string;
+  passenger_station_indexes: number[];
+  cargo_station_indexes: number[];
 };
 type Mission = {
   id: string;
@@ -457,7 +460,7 @@ async function CareerDashboard({ token }: { token: string }) {
                                 <button type="submit">
                                   {assignment.flight_session_id
                                     ? "Resume flight session"
-                                    : "Start flight session"}
+                                    : "Prepare flight session"}
                                 </button>
                               </form>
                             )}
@@ -497,6 +500,11 @@ async function CareerDashboard({ token }: { token: string }) {
                   </p>
                 ) : (
                   <form action={createAircraft} className="form-stack">
+                    <p className="hint">
+                      Configure 1-based MSFS payload station numbers. Passenger
+                      stations should be seats excluding pilot and crew; list
+                      cargo holds separately.
+                    </p>
                     <label>
                       Registration
                       <input
@@ -528,6 +536,22 @@ async function CareerDashboard({ token }: { token: string }) {
                         ))}
                       </select>
                     </label>
+                    <label>
+                      Passenger seat stations
+                      <input
+                        name="passenger_station_indexes"
+                        inputMode="numeric"
+                        placeholder="1, 2, 3, 4"
+                      />
+                    </label>
+                    <label>
+                      Cargo stations
+                      <input
+                        name="cargo_station_indexes"
+                        inputMode="numeric"
+                        placeholder="5, 6"
+                      />
+                    </label>
                     <button type="submit">Add aircraft</button>
                   </form>
                 )}
@@ -535,6 +559,10 @@ async function CareerDashboard({ token }: { token: string }) {
               <section className="panel fleet-panel">
                 <p className="eyebrow">FLEET STATUS</p>
                 <h2>Your aircraft</h2>
+                <p className="hint">
+                  Payload mappings can be edited before an aircraft starts its
+                  flight, including while it is reserved.
+                </p>
                 {aircraft.length === 0 ? (
                   <p className="empty-state">No aircraft in your fleet yet.</p>
                 ) : (
@@ -549,6 +577,51 @@ async function CareerDashboard({ token }: { token: string }) {
                           <strong>{item.airport_identifier}</strong>
                           <small>{item.status.replace("_", " ")}</small>
                         </span>
+                        <form
+                          action={configureAircraftPayload}
+                          className="payload-config-form"
+                        >
+                          <input
+                            type="hidden"
+                            name="aircraft_id"
+                            value={item.id}
+                          />
+                          <label>
+                            Passenger seat stations
+                            <input
+                              name="passenger_station_indexes"
+                              defaultValue={item.passenger_station_indexes.join(
+                                ", ",
+                              )}
+                              placeholder="1, 2, 3, 4"
+                              disabled={
+                                !["available", "reserved"].includes(item.status)
+                              }
+                            />
+                          </label>
+                          <label>
+                            Cargo stations
+                            <input
+                              name="cargo_station_indexes"
+                              defaultValue={item.cargo_station_indexes.join(
+                                ", ",
+                              )}
+                              placeholder="5, 6"
+                              disabled={
+                                !["available", "reserved"].includes(item.status)
+                              }
+                            />
+                          </label>
+                          <button
+                            className="button-secondary"
+                            type="submit"
+                            disabled={
+                              !["available", "reserved"].includes(item.status)
+                            }
+                          >
+                            Save payload mapping
+                          </button>
+                        </form>
                       </li>
                     ))}
                   </ul>

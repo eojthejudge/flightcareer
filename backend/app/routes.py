@@ -26,11 +26,13 @@ from app.models import (
 from app.schemas import (
     AddMemberRequest,
     AircraftCreate,
+    AircraftPayloadStationsUpdate,
     AircraftResponse,
     AssignmentOverviewResponse,
     AirportResponse,
     BalanceResponse,
     CompanyResponse,
+    FlightPreflightConfigResponse,
     FlightSessionResponse,
     FlightRecordResponse,
     FlightSubmissionResponse,
@@ -209,6 +211,8 @@ def create_aircraft(body: AircraftCreate, session: Db, user: AuthenticatedUser):
         airport_identifier=body.airport_identifier,
         company_id=body.company_id,
         owner_user_id=user.id if body.company_id is None else None,
+        passenger_station_indexes=body.passenger_station_indexes,
+        cargo_station_indexes=body.cargo_station_indexes,
     )
     session.add(aircraft)
     try:
@@ -235,6 +239,36 @@ def list_aircraft(session: Db, user: AuthenticatedUser):
         )
         .order_by(Aircraft.registration)
     ).all()
+
+
+@router.put("/aircraft/{aircraft_id}/payload-stations", response_model=AircraftResponse)
+def update_aircraft_payload_stations(
+    aircraft_id: uuid.UUID,
+    body: AircraftPayloadStationsUpdate,
+    session: Db,
+    user: AuthenticatedUser,
+):
+    aircraft = session.scalar(
+        select(Aircraft).where(Aircraft.id == aircraft_id).with_for_update()
+    )
+    if aircraft is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+    if aircraft.company_id is not None:
+        membership = require_membership(session, aircraft.company_id, user.id)
+        if membership.role != "owner":
+            raise HTTPException(status_code=403, detail="Company owner required")
+    elif aircraft.owner_user_id != user.id:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+    if aircraft.status not in ("available", "reserved"):
+        raise HTTPException(
+            status_code=409,
+            detail="Payload stations can only be changed before the aircraft is in flight",
+        )
+
+    aircraft.passenger_station_indexes = body.passenger_station_indexes
+    aircraft.cargo_station_indexes = body.cargo_station_indexes
+    session.commit()
+    return aircraft
 
 
 @router.get("/missions", response_model=list[MissionResponse])
@@ -347,6 +381,35 @@ def get_flight_session(flight_id: uuid.UUID, session: Db, user: AuthenticatedUse
     return flight
 
 
+@router.get(
+    "/flight-sessions/{flight_id}/preflight-config",
+    response_model=FlightPreflightConfigResponse,
+)
+def get_flight_preflight_config(
+    flight_id: uuid.UUID, session: Db, user: AuthenticatedUser
+):
+    row = session.execute(
+        select(FlightSession, Mission, Aircraft)
+        .join(MissionAssignment, FlightSession.assignment_id == MissionAssignment.id)
+        .join(Pilot, MissionAssignment.pilot_id == Pilot.id)
+        .join(Mission, MissionAssignment.mission_id == Mission.id)
+        .join(Aircraft, MissionAssignment.aircraft_id == Aircraft.id)
+        .where(FlightSession.id == flight_id, Pilot.user_id == user.id)
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Flight session not found")
+    flight, mission, aircraft = row
+    return FlightPreflightConfigResponse(
+        flight_session_id=flight.id,
+        aircraft_registration=aircraft.registration,
+        passenger_station_indexes=aircraft.passenger_station_indexes,
+        cargo_station_indexes=aircraft.cargo_station_indexes,
+        mission_kind=mission.kind,
+        passenger_count=mission.passenger_count,
+        cargo_kg=mission.cargo_kg,
+    )
+
+
 @router.post(
     "/flight-sessions/{flight_id}/telemetry", response_model=TelemetrySummaryResponse
 )
@@ -364,6 +427,10 @@ def upload_telemetry(
     except telemetry.InvalidReservation as exc:
         raise HTTPException(
             status_code=409, detail="Aircraft reservation is no longer valid"
+        ) from exc
+    except telemetry.PreflightFailed as exc:
+        raise HTTPException(
+            status_code=409, detail=f"Preflight check failed: {exc}"
         ) from exc
     except telemetry.OutOfOrder as exc:
         raise HTTPException(

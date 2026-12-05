@@ -113,6 +113,12 @@ class Aircraft(Base):
     company_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("companies.id"), index=True
     )
+    passenger_station_indexes: Mapped[list[int]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    cargo_station_indexes: Mapped[list[int]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="available")
 
 

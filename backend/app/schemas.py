@@ -10,6 +10,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StrictBool,
+    StrictInt,
     StringConstraints,
     field_validator,
     model_validator,
@@ -128,6 +129,17 @@ class AircraftCreate(BaseModel):
     aircraft_type: Name
     airport_identifier: Identifier
     company_id: uuid.UUID | None = None
+    passenger_station_indexes: list[StrictInt] = Field(
+        default_factory=list, max_length=100
+    )
+    cargo_station_indexes: list[StrictInt] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_station_indexes(self):
+        validate_payload_station_indexes(
+            self.passenger_station_indexes, self.cargo_station_indexes
+        )
+        return self
 
 
 class AircraftResponse(BaseModel):
@@ -139,7 +151,35 @@ class AircraftResponse(BaseModel):
     airport_identifier: str
     owner_user_id: uuid.UUID | None
     company_id: uuid.UUID | None
+    passenger_station_indexes: list[int]
+    cargo_station_indexes: list[int]
     status: Literal["available", "reserved", "in_flight", "maintenance"]
+
+
+class AircraftPayloadStationsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    passenger_station_indexes: list[StrictInt] = Field(
+        default_factory=list, max_length=100
+    )
+    cargo_station_indexes: list[StrictInt] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_station_indexes(self):
+        validate_payload_station_indexes(
+            self.passenger_station_indexes, self.cargo_station_indexes
+        )
+        return self
+
+
+def validate_payload_station_indexes(
+    passenger_station_indexes: list[int], cargo_station_indexes: list[int]
+) -> None:
+    indexes = passenger_station_indexes + cargo_station_indexes
+    if any(index < 1 or index > 100 for index in indexes):
+        raise ValueError("Payload station indexes must be between 1 and 100")
+    if len(set(indexes)) != len(indexes):
+        raise ValueError("Payload station indexes must be unique and non-overlapping")
 
 
 class MissionCreate(BaseModel):
@@ -217,11 +257,32 @@ class FlightSessionResponse(BaseModel):
     created_at: datetime
 
 
+class FlightPreflightConfigResponse(BaseModel):
+    flight_session_id: uuid.UUID
+    aircraft_registration: str
+    passenger_station_indexes: list[int]
+    cargo_station_indexes: list[int]
+    mission_kind: Literal["passenger", "cargo"]
+    passenger_count: int | None
+    cargo_kg: Decimal | None
+
+
+class PayloadStationReading(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    station_index: StrictInt = Field(ge=1, le=100)
+    weight_kg: float = Field(ge=0, allow_inf_nan=False)
+
+
 class TelemetrySample(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     timestamp: AwareDatetime
     aircraft_title: str = Field(min_length=1, max_length=256)
+    aircraft_registration: Registration | None = None
+    payload_stations: list[PayloadStationReading] = Field(
+        default_factory=list, max_length=100
+    )
     latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
     longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
     altitude_feet: float = Field(allow_inf_nan=False)

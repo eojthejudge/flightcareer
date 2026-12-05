@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app import airports as airport_command
 from app.database import get_session
-from app.models import Airport
+from app.models import Aircraft, Airport
 
 
 def create_account(client, username):
@@ -105,6 +105,84 @@ def test_airport_catalog_and_aircraft_input_validation(client):
         ).status_code
         == 422
     )
+
+
+def test_payload_station_mapping_is_owner_managed(client):
+    _, alice = create_account(client, "alice")
+    _, bob = create_account(client, "bob")
+    add_airport(client)
+    company = client.post("/companies", headers=alice, json={"name": "Alpine"}).json()
+    assert (
+        client.post(
+            f"/companies/{company['id']}/members",
+            headers=alice,
+            json={"username": "bob"},
+        ).status_code
+        == 201
+    )
+    aircraft = client.post(
+        "/aircraft",
+        headers=alice,
+        json={
+            "registration": "HB-MAP",
+            "aircraft_type": "C172",
+            "airport_identifier": "LSZB",
+            "company_id": company["id"],
+        },
+    ).json()
+    url = f"/aircraft/{aircraft['id']}/payload-stations"
+    payload_mapping = {
+        "passenger_station_indexes": [2, 3, 4, 5],
+        "cargo_station_indexes": [6],
+    }
+
+    assert client.put(url, json=payload_mapping).status_code == 401
+    assert client.put(url, headers=bob, json=payload_mapping).status_code == 403
+    response = client.put(url, headers=alice, json=payload_mapping)
+    assert response.status_code == 200
+    assert response.json()["passenger_station_indexes"] == [2, 3, 4, 5]
+    assert response.json()["cargo_station_indexes"] == [6]
+    assert (
+        client.put(
+            url,
+            headers=alice,
+            json={
+                "passenger_station_indexes": [2, 3],
+                "cargo_station_indexes": [3],
+            },
+        ).status_code
+        == 422
+    )
+    assert (
+        client.put(
+            url,
+            headers=alice,
+            json={
+                "passenger_station_indexes": [0],
+                "cargo_station_indexes": [],
+            },
+        ).status_code
+        == 422
+    )
+
+    generator = client.app.dependency_overrides[get_session]()
+    try:
+        session = next(generator)
+        session.get(Aircraft, uuid.UUID(aircraft["id"])).status = "reserved"
+        session.commit()
+    finally:
+        generator.close()
+    assert client.put(url, headers=bob, json=payload_mapping).status_code == 403
+    assert client.put(url, headers=alice, json=payload_mapping).status_code == 200
+
+    generator = client.app.dependency_overrides[get_session]()
+    try:
+        session = next(generator)
+        session.get(Aircraft, uuid.UUID(aircraft["id"])).status = "in_flight"
+        session.commit()
+    finally:
+        generator.close()
+    assert client.put(url, headers=alice, json=payload_mapping).status_code == 409
 
 
 def test_airport_operator_command(client, monkeypatch, capsys):
