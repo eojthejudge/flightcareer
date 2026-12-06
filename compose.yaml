@@ -46,6 +46,23 @@ services:
       retries: 6
       start_period: 10s
 
+  mission-generator:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      <<: *backend_environment
+      MISSION_OFFERS_PER_KIND: ${MISSION_OFFERS_PER_KIND:-3}
+      MISSION_INTERVAL_MINUTES: ${MISSION_INTERVAL_MINUTES:-60}
+      MISSION_CURRENCY: ${MISSION_CURRENCY:-CHF}
+      MISSION_BASE_REWARD: ${MISSION_BASE_REWARD:-10000}
+      MISSION_REWARD_PER_NM: ${MISSION_REWARD_PER_NM:-500}
+    command: ["python", "-m", "app.automatic_missions"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   web:
     build:
       context: .
