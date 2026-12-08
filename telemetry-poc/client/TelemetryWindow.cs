@@ -216,7 +216,7 @@ namespace FlightCareer.TelemetryPoc
                 _password.Enabled = false;
                 _flightSessionId.Enabled = false;
                 _reconnectTimer.Start();
-                SetStatus("Signed in. Connecting to MSFS 2024...");
+                SetStatus("Signed in. Connecting to Microsoft Flight Simulator...");
                 TryConnect();
             }
             catch (ApiRequestException exception)

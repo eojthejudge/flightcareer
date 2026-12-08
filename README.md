@@ -23,6 +23,8 @@ Open `http://127.0.0.1:3000` for the web career dashboard and `http://127.0.0.1:
 
 The web and API ports bind to loopback. This is a development setup, not an internet-facing deployment: it has no HTTPS or login rate limiting. Registration is open to anyone who can reach the API. Changing `AUTH_SECRET_KEY` invalidates existing access tokens.
 
+For private Linux deployment, HTTPS tunneling, backups, and recovery, see [`deployment.md`](deployment.md).
+
 Register or sign in from the dashboard. It stores the short-lived API token in an HTTP-only cookie and provides pilot setup, personal aircraft creation, available contracts, acceptance, flight-session creation, flight records, and pilot balances. Company creators are owners and may add existing users; ordinary members can view membership but cannot manage it.
 
 The airport catalog starts empty. After starting Compose, an operator can add an airport:
