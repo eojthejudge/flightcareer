@@ -44,7 +44,7 @@ namespace FlightCareer.TelemetryPoc
         public TelemetryWindow(HttpClient httpClient)
         {
             _httpClient = httpClient;
-            Text = "FlightCareer Telemetry";
+            Text = "FlightCareer Telemetry v" + Application.ProductVersion;
             ClientSize = new System.Drawing.Size(560, 270);
             MinimumSize = new System.Drawing.Size(560, 310);
             StartPosition = FormStartPosition.CenterScreen;
