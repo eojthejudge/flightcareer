@@ -303,90 +303,6 @@ async function CareerDashboard({ token }: { token: string }) {
               <section className="section">
                 <div className="section-heading">
                   <div>
-                    <p className="eyebrow">PICK YOUR NEXT FLIGHT</p>
-                    <h2>Available contracts</h2>
-                  </div>
-                  <span className="count">{missions.length} open</span>
-                </div>
-                {missions.length === 0 ? (
-                  <p className="empty-state">
-                    No open contracts yet. Check back after an operator adds
-                    missions.
-                  </p>
-                ) : (
-                  <div className="mission-list">
-                    {missions.map((mission) => {
-                      const compatibleAircraft = aircraft.filter(
-                        (item) =>
-                          item.status === "available" &&
-                          item.airport_identifier === mission.departure_airport,
-                      );
-                      return (
-                        <article className="mission-card" key={mission.id}>
-                          <div className="mission-topline">
-                            <span className="mission-kind">{mission.kind}</span>
-                            <span className="mission-ref">
-                              {mission.reference}
-                            </span>
-                          </div>
-                          <h3>{mission.title}</h3>
-                          <p className="route">
-                            {mission.departure_airport}
-                            <span aria-hidden="true"> → </span>
-                            {mission.arrival_airport}
-                          </p>
-                          <div className="mission-details">
-                            <span>
-                              {mission.kind === "passenger"
-                                ? `${mission.passenger_count} passengers`
-                                : `${mission.cargo_kg} kg cargo`}
-                            </span>
-                            <strong>
-                              {formatMoney(
-                                mission.reward_minor_units,
-                                mission.currency,
-                              )}
-                            </strong>
-                          </div>
-                          {compatibleAircraft.length ? (
-                            <form
-                              action={acceptMission}
-                              className="accept-form"
-                            >
-                              <input
-                                type="hidden"
-                                name="mission_id"
-                                value={mission.id}
-                              />
-                              <label>
-                                Aircraft
-                                <select name="aircraft_id" required>
-                                  {compatibleAircraft.map((item) => (
-                                    <option key={item.id} value={item.id}>
-                                      {item.registration} · {item.aircraft_type}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                              <button type="submit">Accept contract</button>
-                            </form>
-                          ) : (
-                            <p className="hint">
-                              Add an available aircraft at{" "}
-                              {mission.departure_airport} to accept this
-                              contract.
-                            </p>
-                          )}
-                        </article>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-
-              <section className="section">
-                <div className="section-heading">
-                  <div>
                     <p className="eyebrow">YOUR ACTIVE WORK</p>
                     <h2>Current assignments</h2>
                   </div>
@@ -486,6 +402,90 @@ async function CareerDashboard({ token }: { token: string }) {
                                 </form>
                               )}
                           </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section className="section">
+                <div className="section-heading">
+                  <div>
+                    <p className="eyebrow">PICK YOUR NEXT FLIGHT</p>
+                    <h2>Available contracts</h2>
+                  </div>
+                  <span className="count">{missions.length} open</span>
+                </div>
+                {missions.length === 0 ? (
+                  <p className="empty-state">
+                    No open contracts yet. Check back after an operator adds
+                    missions.
+                  </p>
+                ) : (
+                  <div className="mission-list">
+                    {missions.map((mission) => {
+                      const compatibleAircraft = aircraft.filter(
+                        (item) =>
+                          item.status === "available" &&
+                          item.airport_identifier === mission.departure_airport,
+                      );
+                      return (
+                        <article className="mission-card" key={mission.id}>
+                          <div className="mission-topline">
+                            <span className="mission-kind">{mission.kind}</span>
+                            <span className="mission-ref">
+                              {mission.reference}
+                            </span>
+                          </div>
+                          <h3>{mission.title}</h3>
+                          <p className="route">
+                            {mission.departure_airport}
+                            <span aria-hidden="true"> → </span>
+                            {mission.arrival_airport}
+                          </p>
+                          <div className="mission-details">
+                            <span>
+                              {mission.kind === "passenger"
+                                ? `${mission.passenger_count} passengers`
+                                : `${mission.cargo_kg} kg cargo`}
+                            </span>
+                            <strong>
+                              {formatMoney(
+                                mission.reward_minor_units,
+                                mission.currency,
+                              )}
+                            </strong>
+                          </div>
+                          {compatibleAircraft.length ? (
+                            <form
+                              action={acceptMission}
+                              className="accept-form"
+                            >
+                              <input
+                                type="hidden"
+                                name="mission_id"
+                                value={mission.id}
+                              />
+                              <label>
+                                Aircraft
+                                <select name="aircraft_id" required>
+                                  {compatibleAircraft.map((item) => (
+                                    <option key={item.id} value={item.id}>
+                                      {item.registration} · {item.aircraft_type}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <button type="submit">Accept contract</button>
+                            </form>
+                          ) : (
+                            <p className="hint">
+                              Add an available aircraft at{" "}
+                              {mission.departure_airport} to accept this
+                              contract.
+                            </p>
+                          )}
                         </article>
                       );
                     })}
