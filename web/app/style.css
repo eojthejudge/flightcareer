@@ -107,6 +107,18 @@ label {
   padding-bottom: 2.5rem;
 }
 
+.brand {
+  align-items: center;
+  display: flex;
+  gap: 1.25rem;
+}
+
+.brand-logo {
+  flex: 0 0 auto;
+  height: auto;
+  width: 8rem;
+}
+
 .eyebrow {
   color: #8ce2c4;
   font-size: 0.67rem;

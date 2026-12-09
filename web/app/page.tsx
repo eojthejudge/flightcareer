@@ -1,4 +1,6 @@
 import { cookies } from "next/headers";
+import Image from "next/image";
+import logo from "../public/logo.png";
 import {
   acceptMission,
   createAircraft,
@@ -123,12 +125,22 @@ export default async function Home({
   return (
     <main className="shell">
       <header className="masthead">
-        <div>
-          <p className="eyebrow">YOUR OWN CAREER, YOUR OWN SKIES</p>
-          <h1>FlightCareer</h1>
-          <p className="intro">
-            Build your fleet, fly the contract, and track every reward.
-          </p>
+        <div className="brand">
+          <Image
+            src={logo}
+            alt=""
+            width={128}
+            height={128}
+            priority
+            className="brand-logo"
+          />
+          <div>
+            <p className="eyebrow">YOUR OWN CAREER, YOUR OWN SKIES</p>
+            <h1>FlightCareer</h1>
+            <p className="intro">
+              Build your fleet, fly the contract, and track every reward.
+            </p>
+          </div>
         </div>
         <p
           className={`api-status ${healthy ? "online" : "offline"}`}
