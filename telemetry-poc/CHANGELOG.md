@@ -1,5 +1,11 @@
 # Telemetry client release notes
 
+## Unreleased
+
+- Optionally remember the API URL and credentials for the current Windows user.
+- Select an active flight session after sign-in; monitor preflight conditions
+  without copying a session ID.
+
 ## 0.1.0
 
 - Connect to FlightCareer and upload SimConnect telemetry for a flight session.

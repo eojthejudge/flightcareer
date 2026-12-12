@@ -7,9 +7,12 @@ using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
+using System.Security;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using System.Xml;
 using Microsoft.FlightSimulator.SimConnect;
 
 namespace FlightCareer.TelemetryPoc
@@ -23,9 +26,14 @@ namespace FlightCareer.TelemetryPoc
         private readonly TextBox _apiUrl = new TextBox();
         private readonly TextBox _username = new TextBox();
         private readonly TextBox _password = new TextBox();
-        private readonly TextBox _flightSessionId = new TextBox();
+        private readonly ComboBox _flightSessions = new ComboBox();
+        private readonly CheckBox _rememberCredentials = new CheckBox();
+        private readonly ClientSettingsStore _settingsStore;
         private readonly Label _status = new Label();
         private readonly Button _startButton = new Button();
+        private readonly Button _signInButton = new Button();
+        private readonly Button _signOutButton = new Button();
+        private readonly Button _refreshButton = new Button();
         private readonly System.Windows.Forms.Timer _reconnectTimer;
         private readonly Dictionary<uint, int> _payloadRequestStations =
             new Dictionary<uint, int>();
@@ -40,23 +48,30 @@ namespace FlightCareer.TelemetryPoc
         private bool _telemetryUploadsPaused;
         private FlightPreflightConfig _preflightConfig;
         private SimConnect _simConnect;
+        private bool _usingSavedPassword;
 
         public TelemetryWindow(HttpClient httpClient)
+            : this(httpClient, ClientSettingsStore.ForCurrentUser())
+        {
+        }
+
+        internal TelemetryWindow(HttpClient httpClient, ClientSettingsStore settingsStore)
         {
             _httpClient = httpClient;
+            _settingsStore = settingsStore;
             Text = "FlightCareer Telemetry v" + Application.ProductVersion;
-            ClientSize = new System.Drawing.Size(560, 270);
-            MinimumSize = new System.Drawing.Size(560, 310);
+            ClientSize = new System.Drawing.Size(560, 395);
+            MinimumSize = new System.Drawing.Size(560, 435);
             StartPosition = FormStartPosition.CenterScreen;
 
             var fields = new TableLayoutPanel
             {
                 ColumnCount = 2,
-                RowCount = 4,
+                RowCount = 3,
                 Left = 12,
                 Top = 12,
                 Width = 520,
-                Height = 156
+                Height = 118
             };
             fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
             fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -70,20 +85,81 @@ namespace FlightCareer.TelemetryPoc
             AddInput(fields, 0, "API URL", _apiUrl);
             AddInput(fields, 1, "Username", _username);
             AddInput(fields, 2, "Password", _password);
-            AddInput(fields, 3, "Flight session ID", _flightSessionId);
 
-            _startButton.Text = "Connect and start";
+            _rememberCredentials.Text = "Remember API URL and credentials on this Windows account";
+            _rememberCredentials.AutoSize = true;
+            _rememberCredentials.Left = 12;
+            _rememberCredentials.Top = 136;
+            LoadSettings();
+            _apiUrl.TextChanged += (sender, args) => ClearSavedPassword();
+            _username.TextChanged += (sender, args) => ClearSavedPassword();
+            _password.TextChanged += (sender, args) => _usingSavedPassword = false;
+            _rememberCredentials.CheckedChanged += (sender, args) =>
+            {
+                if (!_rememberCredentials.Checked)
+                {
+                    try
+                    {
+                        _settingsStore.Delete();
+                    }
+                    catch (Exception exception) when (IsSettingsException(exception))
+                    {
+                        _rememberCredentials.Checked = true;
+                        ShowSettingsError("Could not forget saved credentials", exception);
+                    }
+                }
+            };
+
+            _signInButton.Text = "Sign in";
+            _signInButton.SetBounds(12, 168, 110, 30);
+            _signInButton.Click += async (sender, args) => await SignInAsync();
+            _signOutButton.Text = "Sign out";
+            _signOutButton.SetBounds(130, 168, 110, 30);
+            _signOutButton.Enabled = false;
+            _signOutButton.Click += (sender, args) => SignOut();
+
+            var sessionLabel = new Label
+            {
+                Text = "Active flight session",
+                AutoSize = true,
+                Left = 12,
+                Top = 213
+            };
+            _flightSessions.SetBounds(12, 235, 410, 28);
+            _flightSessions.DropDownStyle = ComboBoxStyle.DropDownList;
+            _flightSessions.DropDownWidth = 700;
+            _flightSessions.Enabled = false;
+            _flightSessions.SelectedIndexChanged += (sender, args) =>
+                _startButton.Enabled = _flightSessions.SelectedItem != null;
+            _flightSessions.SelectionChangeCommitted += async (sender, args) =>
+                await StartMonitoringAsync();
+
+            _refreshButton.Text = "Refresh";
+            _refreshButton.SetBounds(430, 233, 100, 30);
+            _refreshButton.Enabled = false;
+            _refreshButton.Click += async (sender, args) => await RefreshSessionsAsync();
+
+            _startButton.Text = "Retry selected flight";
             _startButton.Left = 12;
-            _startButton.Top = 178;
+            _startButton.Top = 275;
             _startButton.Width = 150;
+            _startButton.Enabled = false;
             _startButton.Click += async (sender, args) => await StartMonitoringAsync();
 
-            _status.AutoSize = true;
+            _status.AutoSize = false;
             _status.Left = 12;
-            _status.Top = 220;
-            _status.Text = "Enter your account and the session ID from the dashboard.";
+            _status.Top = 315;
+            _status.Width = 520;
+            _status.Height = 70;
+            _status.Text = "Sign in to see your active flight sessions.";
 
             Controls.Add(fields);
+            Controls.Add(_rememberCredentials);
+            Controls.Add(_signInButton);
+            Controls.Add(_signOutButton);
+            Controls.Add(sessionLabel);
+            Controls.Add(_flightSessions);
+            Controls.Add(_refreshButton);
             Controls.Add(_startButton);
             Controls.Add(_status);
 
@@ -98,6 +174,59 @@ namespace FlightCareer.TelemetryPoc
                     TryConnect();
                 }
             };
+        }
+
+        private void LoadSettings()
+        {
+            try
+            {
+                ClientSettings settings = _settingsStore.Load();
+                if (settings == null)
+                {
+                    return;
+                }
+
+                _rememberCredentials.Checked = true;
+                string configuredUrl = Environment.GetEnvironmentVariable("FLIGHTCAREER_API_URL");
+                if (configuredUrl == null)
+                {
+                    _apiUrl.Text = settings.ApiUrl;
+                }
+                if (Uri.TryCreate(settings.ApiUrl, UriKind.Absolute, out Uri savedUrl)
+                    && Uri.TryCreate(_apiUrl.Text, UriKind.Absolute, out Uri currentUrl)
+                    && savedUrl == currentUrl)
+                {
+                    _username.Text = settings.Username;
+                    _password.Text = settings.Password;
+                    _usingSavedPassword = true;
+                }
+            }
+            catch (Exception exception) when (IsSettingsException(exception))
+            {
+                ShowSettingsError("Could not load saved credentials", exception);
+            }
+        }
+
+        private void ClearSavedPassword()
+        {
+            if (_usingSavedPassword)
+            {
+                _usingSavedPassword = false;
+                _password.Clear();
+            }
+        }
+
+        private static bool IsSettingsException(Exception exception)
+        {
+            return exception is IOException || exception is UnauthorizedAccessException
+                || exception is CryptographicException || exception is SerializationException
+                || exception is SecurityException || exception is XmlException;
+        }
+
+        private void ShowSettingsError(string message, Exception exception)
+        {
+            MessageBox.Show(this, message + ": " + exception.Message, "FlightCareer Telemetry",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         protected override void WndProc(ref Message message)
@@ -136,7 +265,7 @@ namespace FlightCareer.TelemetryPoc
             layout.Controls.Add(input, 1, row);
         }
 
-        private async Task StartMonitoringAsync()
+        private async Task SignInAsync()
         {
             string apiUrl = _apiUrl.Text.Trim();
             if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out Uri parsedApiUrl)
@@ -150,12 +279,6 @@ namespace FlightCareer.TelemetryPoc
             if (parsedApiUrl.Scheme != Uri.UriSchemeHttps && !parsedApiUrl.IsLoopback)
             {
                 SetStatus("Use HTTPS for remote API URLs; HTTP is allowed only on loopback.");
-                return;
-            }
-
-            if (!Guid.TryParse(_flightSessionId.Text.Trim(), out Guid flightSessionId))
-            {
-                SetStatus("Enter the flight session ID shown on the dashboard.");
                 return;
             }
 
@@ -173,8 +296,11 @@ namespace FlightCareer.TelemetryPoc
                 _httpClient.Dispose();
                 _httpClient = new HttpClient { BaseAddress = baseAddress };
             }
-            _activeFlightSessionId = flightSessionId.ToString("D");
-            _startButton.Enabled = false;
+            _signInButton.Enabled = false;
+            _apiUrl.Enabled = false;
+            _username.Enabled = false;
+            _password.Enabled = false;
+            _rememberCredentials.Enabled = false;
             _status.Text = "Signing in to FlightCareer...";
 
             try
@@ -183,11 +309,120 @@ namespace FlightCareer.TelemetryPoc
                     _httpClient,
                     _accountUsername,
                     _accountPassword);
-                _preflightConfig = await ApiClient.GetFlightPreflightConfigAsync(
-                    _httpClient,
-                    _accessToken,
-                    _activeFlightSessionId);
-                if (!Guid.TryParse(
+                if (_rememberCredentials.Checked)
+                {
+                    try
+                    {
+                        _settingsStore.Save(new ClientSettings
+                        {
+                            ApiUrl = baseAddress.AbsoluteUri,
+                            Username = _accountUsername,
+                            Password = _accountPassword
+                        });
+                    }
+                    catch (Exception exception) when (IsSettingsException(exception))
+                    {
+                        ShowSettingsError("Could not save credentials", exception);
+                    }
+                }
+                _signOutButton.Enabled = true;
+                await RefreshSessionsAsync();
+            }
+            catch (Exception exception) when (IsApiException(exception))
+            {
+                SetAuthenticationControlsEnabled(true);
+                ReportApiError("Sign-in failed", exception);
+            }
+        }
+
+        private void SignOut()
+        {
+            _accessToken = null;
+            _accountUsername = null;
+            _accountPassword = null;
+            _flightSessions.Items.Clear();
+            _flightSessions.Enabled = false;
+            _refreshButton.Enabled = false;
+            _startButton.Enabled = false;
+            _signOutButton.Enabled = false;
+            SetAuthenticationControlsEnabled(true);
+            SetStatus("Sign in to see your active flight sessions.");
+        }
+
+        private void SetAuthenticationControlsEnabled(bool enabled)
+        {
+            _apiUrl.Enabled = enabled;
+            _username.Enabled = enabled;
+            _password.Enabled = enabled;
+            _rememberCredentials.Enabled = enabled;
+            _signInButton.Enabled = enabled;
+        }
+
+        private async Task<T> WithReauthenticationAsync<T>(Func<string, Task<T>> request)
+        {
+            try
+            {
+                return await request(_accessToken);
+            }
+            catch (ApiRequestException exception)
+                when (exception.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                _accessToken = await ApiClient.LoginAsync(
+                    _httpClient, _accountUsername, _accountPassword);
+                return await request(_accessToken);
+            }
+        }
+
+        private async Task RefreshSessionsAsync()
+        {
+            _refreshButton.Enabled = false;
+            _signOutButton.Enabled = false;
+            _startButton.Enabled = false;
+            _flightSessions.Enabled = false;
+            _flightSessions.Items.Clear();
+            SetStatus("Loading active flight sessions...");
+            try
+            {
+                FlightSessionOption[] sessions = await WithReauthenticationAsync(
+                    token => ApiClient.GetActiveFlightSessionsAsync(_httpClient, token));
+                _flightSessions.Items.AddRange(sessions);
+                _flightSessions.Enabled = sessions.Length > 0;
+                SetStatus(sessions.Length == 0
+                    ? "No active flight sessions. Start one on the dashboard, then refresh."
+                    : "Select a flight session to start monitoring.");
+            }
+            catch (Exception exception) when (IsApiException(exception))
+            {
+                ReportApiError("Could not load flight sessions", exception);
+            }
+            finally
+            {
+                _refreshButton.Enabled = true;
+                _signOutButton.Enabled = true;
+            }
+        }
+
+        private async Task StartMonitoringAsync()
+        {
+            var selected = _flightSessions.SelectedItem as FlightSessionOption;
+            if (selected == null || !Guid.TryParse(selected.FlightSessionId, out Guid flightSessionId))
+            {
+                SetStatus("Select an active flight session.");
+                return;
+            }
+
+            _startButton.Enabled = false;
+            _flightSessions.Enabled = false;
+            _refreshButton.Enabled = false;
+            _signOutButton.Enabled = false;
+            SetStatus("Loading flight configuration...");
+            bool monitoring = false;
+            try
+            {
+                _preflightConfig = await WithReauthenticationAsync(
+                    token => ApiClient.GetFlightPreflightConfigAsync(
+                        _httpClient, token, selected.FlightSessionId));
+                if (_preflightConfig == null || !Guid.TryParse(
                     _preflightConfig.FlightSessionId,
                     out Guid configuredFlightId)
                     || configuredFlightId != flightSessionId)
@@ -199,7 +434,6 @@ namespace FlightCareer.TelemetryPoc
                     && (_preflightConfig.PassengerStationIndexes == null
                         || _preflightConfig.PassengerStationIndexes.Length == 0))
                 {
-                    _startButton.Enabled = true;
                     SetStatus("Configure passenger seat stations on this aircraft in the dashboard.");
                     return;
                 }
@@ -207,48 +441,42 @@ namespace FlightCareer.TelemetryPoc
                     && (_preflightConfig.CargoStationIndexes == null
                         || _preflightConfig.CargoStationIndexes.Length == 0))
                 {
-                    _startButton.Enabled = true;
                     SetStatus("Configure cargo stations on this aircraft in the dashboard.");
                     return;
                 }
-                _apiUrl.Enabled = false;
-                _username.Enabled = false;
-                _password.Enabled = false;
-                _flightSessionId.Enabled = false;
+                _activeFlightSessionId = flightSessionId.ToString("D");
+                monitoring = true;
                 _reconnectTimer.Start();
-                SetStatus("Signed in. Connecting to Microsoft Flight Simulator...");
+                SetStatus("Connecting to Microsoft Flight Simulator...");
                 TryConnect();
             }
-            catch (ApiRequestException exception)
+            catch (Exception exception) when (IsApiException(exception))
             {
-                _startButton.Enabled = true;
-                SetStatus("Sign-in failed: " + exception.Message);
-                Log("FlightCareer sign-in failed: " + exception.Message);
+                ReportApiError("Could not start monitoring", exception);
             }
-            catch (HttpRequestException exception)
+            finally
             {
-                _startButton.Enabled = true;
-                SetStatus("Could not reach the FlightCareer API: " + exception.Message);
-                Log("FlightCareer API connection failed: " + exception.Message);
+                if (!monitoring)
+                {
+                    _flightSessions.Enabled = true;
+                    _refreshButton.Enabled = true;
+                    _signOutButton.Enabled = true;
+                    _startButton.Enabled = _flightSessions.SelectedItem != null;
+                }
             }
-            catch (TaskCanceledException exception)
-            {
-                _startButton.Enabled = true;
-                SetStatus("FlightCareer API request timed out: " + exception.Message);
-                Log("FlightCareer API request timed out: " + exception.Message);
-            }
-            catch (SerializationException exception)
-            {
-                _startButton.Enabled = true;
-                SetStatus("The API returned an invalid response: " + exception.Message);
-                Log("Invalid FlightCareer API response: " + exception.Message);
-            }
-            catch (InvalidDataException exception)
-            {
-                _startButton.Enabled = true;
-                SetStatus("The API returned an invalid response: " + exception.Message);
-                Log("Invalid FlightCareer API response: " + exception.Message);
-            }
+        }
+
+        private static bool IsApiException(Exception exception)
+        {
+            return exception is ApiRequestException || exception is HttpRequestException
+                || exception is TaskCanceledException || exception is SerializationException
+                || exception is InvalidDataException || exception is XmlException;
+        }
+
+        private void ReportApiError(string action, Exception exception)
+        {
+            SetStatus(action + ": " + exception.Message);
+            Log(action + ": " + exception.Message);
         }
 
         private void TryConnect()
@@ -439,17 +667,6 @@ namespace FlightCareer.TelemetryPoc
                 OnGround = aircraft.OnGround != 0
             };
 
-            if (!_telemetryUploadsPaused)
-            {
-                SetStatus(string.Format(
-                    CultureInfo.InvariantCulture,
-                    "{0} | {1:F5}, {2:F5} | {3:F0} ft | {4:F1} kt",
-                    sample.AircraftTitle,
-                    sample.Latitude,
-                    sample.Longitude,
-                    sample.AltitudeFeet,
-                    sample.GroundspeedKnots));
-            }
             LogTelemetry(sample);
             await SendTelemetryAsync(sample, _connectionGeneration);
         }
@@ -584,12 +801,20 @@ namespace FlightCareer.TelemetryPoc
                         sample);
                     Log("Reauthenticated with FlightCareer after access-token expiry.");
                 }
+                SetStatus(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Telemetry accepted: {0} | {1:F5}, {2:F5} | {3:F0} ft | {4:F1} kt",
+                    sample.AircraftTitle,
+                    sample.Latitude,
+                    sample.Longitude,
+                    sample.AltitudeFeet,
+                    sample.GroundspeedKnots));
             }
             catch (ApiRequestException exception)
                 when (exception.StatusCode == HttpStatusCode.Conflict
                     && exception.Message.Contains("Preflight check failed:"))
             {
-                SetStatus(exception.Message + " Waiting for valid telemetry...");
+                SetStatus("Waiting for flight conditions: " + exception.Message);
                 Log("Preflight check not passed; will retry with the next sample: "
                     + exception.Message);
             }
@@ -601,10 +826,12 @@ namespace FlightCareer.TelemetryPoc
             }
             catch (HttpRequestException exception)
             {
+                SetStatus("Could not reach FlightCareer; retrying telemetry...");
                 Log("Telemetry upload failed; the next sample will retry: " + exception.Message);
             }
             catch (TaskCanceledException exception)
             {
+                SetStatus("FlightCareer request timed out; retrying telemetry...");
                 Log("Telemetry upload timed out; the next sample will retry: " + exception.Message);
             }
             catch (SerializationException exception)

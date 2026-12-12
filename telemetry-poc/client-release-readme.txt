@@ -19,9 +19,17 @@ from your SDK installation into the directory containing the client executable:
   SimConnect SDK\lib\SimConnect.dll
 
 Run FlightCareer.TelemetryPoc.exe. Enter the FlightCareer API URL, username,
-password, and flight session ID from your dashboard, then select Connect and
-start. Start the simulator if it is not already running. The client version
-appears in the window title; see CHANGELOG.md for release notes.
+and password, then select Sign in. Choose a created or in-progress flight from
+the list; use Refresh if a newly created session is not listed. Start the
+simulator if it is not already running. For a new flight, the client displays
+preflight failures and retries until the flight conditions match. The client
+version appears in the window title; see CHANGELOG.md for release notes.
+
+Select "Remember API URL and credentials" to save them after successful sign-in,
+encrypted for your Windows account in
+%LOCALAPPDATA%\FlightCareer\Telemetry\settings.dat. Other programs running as
+that account can access them. Uncheck "Remember API URL and credentials" to
+remove them and stop saving them. The flight session ID is not saved.
 
 Configure passenger and cargo payload station mappings for the actual aircraft
 in the dashboard before connecting. Station layouts can differ between aircraft

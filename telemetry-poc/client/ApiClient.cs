@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -48,6 +49,58 @@ namespace FlightCareer.TelemetryPoc
                 {
                     await EnsureSuccessAsync(response);
                     return await ReadJsonAsync<FlightPreflightConfig>(response);
+                }
+            }
+        }
+
+        public static async Task<FlightSessionOption[]> GetActiveFlightSessionsAsync(
+            HttpClient client,
+            string accessToken)
+        {
+            using (var request = new HttpRequestMessage(HttpMethod.Get, "assignments"))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+                using (HttpResponseMessage response = await client.SendAsync(request))
+                {
+                    await EnsureSuccessAsync(response);
+                    FlightSessionOption[] assignments = await ReadJsonAsync<FlightSessionOption[]>(response);
+                    if (assignments == null)
+                    {
+                        throw new InvalidDataException("The API returned an empty assignments response.");
+                    }
+
+                    var active = new List<FlightSessionOption>();
+                    foreach (FlightSessionOption assignment in assignments)
+                    {
+                        if (assignment == null)
+                        {
+                            throw new InvalidDataException("The API returned an invalid assignment.");
+                        }
+                        if (assignment.FlightStatus == null && assignment.FlightSessionId == null)
+                        {
+                            continue;
+                        }
+                        if (assignment.FlightStatus == "submitted"
+                            || assignment.FlightStatus == "accepted"
+                            || assignment.FlightStatus == "rejected")
+                        {
+                            continue;
+                        }
+                        Guid flightId;
+                        if ((assignment.FlightStatus != "created"
+                                && assignment.FlightStatus != "in_progress")
+                            || !Guid.TryParse(assignment.FlightSessionId, out flightId)
+                            || flightId == Guid.Empty
+                            || string.IsNullOrWhiteSpace(assignment.MissionReference)
+                            || string.IsNullOrWhiteSpace(assignment.DepartureAirport)
+                            || string.IsNullOrWhiteSpace(assignment.ArrivalAirport)
+                            || string.IsNullOrWhiteSpace(assignment.AircraftRegistration))
+                        {
+                            throw new InvalidDataException("The API returned an invalid flight session.");
+                        }
+                        active.Add(assignment);
+                    }
+                    return active.ToArray();
                 }
             }
         }
@@ -144,6 +197,35 @@ namespace FlightCareer.TelemetryPoc
     {
         [DataMember(Name = "access_token", Order = 1)]
         public string AccessToken { get; set; }
+    }
+
+    [DataContract]
+    internal sealed class FlightSessionOption
+    {
+        [DataMember(Name = "flight_session_id")]
+        public string FlightSessionId { get; set; }
+
+        [DataMember(Name = "flight_status")]
+        public string FlightStatus { get; set; }
+
+        [DataMember(Name = "mission_reference")]
+        public string MissionReference { get; set; }
+
+        [DataMember(Name = "departure_airport")]
+        public string DepartureAirport { get; set; }
+
+        [DataMember(Name = "arrival_airport")]
+        public string ArrivalAirport { get; set; }
+
+        [DataMember(Name = "aircraft_registration")]
+        public string AircraftRegistration { get; set; }
+
+        public override string ToString()
+        {
+            return string.Format("{0} | {1} - {2} | {3} | {4}",
+                MissionReference, DepartureAirport, ArrivalAirport, AircraftRegistration,
+                FlightStatus == "created" ? "Not started" : "In progress");
+        }
     }
 
     [DataContract]
